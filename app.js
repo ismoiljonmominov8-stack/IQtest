@@ -1,0 +1,603 @@
+/* IQ test — Telegram Mini App */
+(function () {
+  'use strict';
+
+  /* ======== SETTINGS ======== */
+  const CONFIG = {
+    API_URL: 'https://sralcnznpcgnqwdbxmeu.supabase.co/functions/v1/iq',  // your Supabase server function
+    APP_LINK: '',            // e.g. https://t.me/YourIqBot/test  (shared with friends)
+    MIN_NORM_N: 300          // results needed before the score uses real data
+  };
+  // Used until enough real results exist. These are educated guesses, not measured.
+  const FALLBACK = { full: { mean: 17, sd: 6, rel: 0.85 }, quick: { mean: 8.5, sd: 3.2, rel: 0.75 } };
+  /* ============================================================================ */
+
+  const G = window.IQGen, L = window.I18N;
+  const tg = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData !== undefined ? window.Telegram.WebApp : null;
+  const app = document.getElementById('app');
+  const inTg = !!(tg && tg.platform && tg.platform !== 'unknown');
+
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem('iq.' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
+    set(k, v) { try { localStorage.setItem('iq.' + k, JSON.stringify(v)); } catch (e) { /* ignore */ } }
+  };
+
+  const tgLang = tg && tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUnsafe.user.language_code;
+  const S = {
+    lang: store.get('lang', tgLang === 'ru' ? 'ru' : 'uz'),
+    screen: 'menu', mode: null, ptype: null, items: [], answers: [], idx: 0,
+    start: 0, deadline: 0, timer: null, memTimer: null, revealed: false,
+    age: store.get('age', null), result: null,
+    showName: store.get('showName', false), ranked: false, attempt: null, startNote: null,
+    boardMode: 'full', board: null, boardErr: false, boardAt: null, boardTimer: null, boardBusy: false
+  };
+  const initData = (tg && tg.initData) || '';
+
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  function t(k, p) {
+    let s = (L[S.lang] && L[S.lang][k]) || L.uz[k] || k;
+    if (p) Object.keys(p).forEach(x => { s = s.split('{' + x + '}').join(p[x]); });
+    return s;
+  }
+  const haptic = (kind, v) => { try { tg && tg.HapticFeedback && tg.HapticFeedback[kind](v); } catch (e) { /* ignore */ } };
+
+  /* ---------------- Drawing ---------------- */
+  function poly(cx, cy, r, n, rot) {
+    const p = [];
+    for (let i = 0; i < n; i++) { const a = rot + i * 2 * Math.PI / n; p.push((cx + r * Math.cos(a)).toFixed(1) + ',' + (cy + r * Math.sin(a)).toFixed(1)); }
+    return p.join(' ');
+  }
+  function shapeSVG(shape, cx, cy, r, cls) {
+    switch (shape) {
+      case 'circle': return `<circle class="${cls}" cx="${cx}" cy="${cy}" r="${(r * 0.9).toFixed(1)}"/>`;
+      case 'square': { const h = r * 0.8; return `<rect class="${cls}" x="${(cx - h).toFixed(1)}" y="${(cy - h).toFixed(1)}" width="${(2 * h).toFixed(1)}" height="${(2 * h).toFixed(1)}"/>`; }
+      case 'triangle': return `<polygon class="${cls}" points="${poly(cx, cy + r * 0.15, r * 1.05, 3, -Math.PI / 2)}"/>`;
+      case 'diamond': return `<polygon class="${cls}" points="${poly(cx, cy, r * 1.02, 4, -Math.PI / 2)}"/>`;
+      case 'pentagon': return `<polygon class="${cls}" points="${poly(cx, cy + r * 0.05, r, 5, -Math.PI / 2)}"/>`;
+      case 'hexagon': return `<polygon class="${cls}" points="${poly(cx, cy, r * 0.95, 6, 0)}"/>`;
+    }
+    return '';
+  }
+  const LAYOUT = { 1: [[.5, .5]], 2: [[.29, .5], [.71, .5]], 3: [[.5, .29], [.28, .71], [.72, .71]], 4: [[.29, .29], [.71, .29], [.29, .71], [.71, .71]] };
+  const FILLCLS = { empty: 'f0', striped: 'f1', solid: 'f2' };
+  function cellSVG(at, ox, oy, s) {
+    const r = s * (at.count === 1 ? 0.3 : 0.15);
+    return LAYOUT[at.count].map(([px, py]) => {
+      const cx = ox + px * s, cy = oy + py * s;
+      let out = shapeSVG(at.shape, cx, cy, r, FILLCLS[at.fill]);
+      if (at.mark === 'dot') out += `<circle class="mk" cx="${cx}" cy="${cy}" r="${(r * 0.3).toFixed(1)}"/>`;
+      if (at.mark === 'bar') out += `<rect class="mk" x="${(cx - r * 0.5).toFixed(1)}" y="${(cy - r * 0.14).toFixed(1)}" width="${r.toFixed(1)}" height="${(r * 0.28).toFixed(1)}" rx="1"/>`;
+      return out;
+    }).join('');
+  }
+  function matrixSVG(cells) {
+    let out = '<svg class="matrix" viewBox="0 0 306 306" role="img">';
+    for (let i = 0; i < 9; i++) {
+      const x = 3 + (i % 3) * 100, y = 3 + Math.floor(i / 3) * 100;
+      if (i < 8) out += `<rect class="cellbox" x="${x}" y="${y}" width="100" height="100"/>` + cellSVG(cells[i], x, y, 100);
+      else out += `<rect class="cellq" x="${x + 6}" y="${y + 6}" width="88" height="88" rx="8"/><text class="qmark" x="${x + 50}" y="${y + 62}">?</text>`;
+    }
+    return out + '</svg>';
+  }
+  const cellOnly = at => `<svg viewBox="0 0 100 100">${cellSVG(at, 0, 0, 100)}</svg>`;
+  function polySVG(cells, size) {
+    const w = Math.max(...cells.map(p => p[0])) + 1, h = Math.max(...cells.map(p => p[1])) + 1;
+    const u = Math.min(78 / w, 78 / h, size || 22), ox = (100 - w * u) / 2, oy = (100 - h * u) / 2;
+    return `<svg viewBox="0 0 100 100">${cells.map(([x, y]) => `<rect class="pc" x="${(ox + x * u).toFixed(1)}" y="${(oy + y * u).toFixed(1)}" width="${u.toFixed(1)}" height="${u.toFixed(1)}" rx="2"/>`).join('')}</svg>`;
+  }
+  function dotsSVG(o) {
+    const sides = { triangle: 3, square: 4, pentagon: 5, hexagon: 6 }[o.shape];
+    let out = `<svg viewBox="0 0 100 100">${shapeSVG(o.shape, 50, 52, 40, 'f0')}`;
+    const rr = o.dots === 1 ? 0 : 12 + o.dots * 1.2, cy = o.shape === 'triangle' ? 62 : 52;
+    for (let i = 0; i < o.dots; i++) {
+      const a = -Math.PI / 2 + i * 2 * Math.PI / o.dots;
+      out += `<circle class="dot" cx="${(50 + rr * Math.cos(a)).toFixed(1)}" cy="${(cy + rr * Math.sin(a)).toFixed(1)}" r="4.6"/>`;
+    }
+    return out + `<desc>${sides}</desc></svg>`;
+  }
+  const SYM = { '▲': 's1', '●': 's2', '■': 's3', '◆': 's4' };
+  const tok = x => SYM[x] ? `<span class="sym ${SYM[x]}">${x}</span>` : `<span class="op">${esc(x)}</span>`;
+
+  function stimulusHTML(it, review) {
+    switch (it.type) {
+      case 'matrix': return `<div class="stim">${matrixSVG(it.data.cells)}</div>`;
+      case 'series': return `<div class="stim series">${it.data.shown.map(n => `<span class="num">${n}</span>`).join('')}<span class="num q">?</span></div>`;
+      case 'rotation': return `<div class="stim"><div class="poly-orig">${polySVG(it.data.shape)}</div></div>`;
+      case 'odd': return '';
+      case 'algebra': return `<div class="stim eqs">${it.data.eqs.map(e => `<div class="eq">${e.map(tok).join('')}</div>`).join('')}<div class="eq ask">${tok(it.data.ask)}<span class="op">=</span><span class="op">?</span></div></div>`;
+      case 'memory': {
+        if (S.revealed || review) return '';
+        return `<div class="stim memshow">${it.data.digits.map(d => `<span class="num big">${d}</span>`).join('')}<div class="membar"><i style="animation-duration:${it.data.showMs}ms"></i></div></div>`;
+      }
+    }
+    return '';
+  }
+  function optionInner(it, o) {
+    switch (it.type) {
+      case 'matrix': return cellOnly(o);
+      case 'series': case 'algebra': return `<span class="optnum">${o}</span>`;
+      case 'rotation': return polySVG(o);
+      case 'odd': return o.kind === 'cell' ? cellOnly(o.at) : o.kind === 'dots' ? dotsSVG(o) : polySVG(o.cells);
+      case 'memory': return `<span class="optnum mono">${o.join(' ')}</span>`;
+    }
+    return '';
+  }
+  function promptText(it) {
+    if (it.type === 'algebra') return t('p_algebra', { s: it.data.ask });
+    if (it.type === 'memory') return S.revealed ? t(it.data.reverse ? 'p_memRev' : 'p_mem') : t('p_memShow');
+    return t('p_' + it.type);
+  }
+  function optionsHTML(it, chosen, mode) {
+    // mode: 'pick' | 'feedback' | 'review'
+    if (it.type === 'memory' && !S.revealed && mode === 'pick') return '';
+    const cols = it.options.length === 6 ? 'c3' : (it.type === 'memory' || it.type === 'series' || it.type === 'algebra') ? 'c2' : 'c4';
+    return `<div class="opts ${cols} t-${it.type}">${it.options.map((o, i) => {
+      let st = '';
+      if (mode === 'pick' && chosen === i) st = ' sel';
+      if (mode !== 'pick') { if (i === it.answer) st = ' ok'; else if (chosen === i) st = ' no'; }
+      return `<button class="opt${st}" data-act="pick" data-i="${i}" ${mode !== 'pick' ? 'disabled' : ''} aria-label="${i + 1}">${optionInner(it, o)}<b class="lbl">${'ABCDEF'[i]}</b></button>`;
+    }).join('')}</div>`;
+  }
+  function explainText(it) {
+    const e = it.explain;
+    switch (it.type) {
+      case 'matrix': return e.rules.map(([a, r]) => `${t('a_' + a)}: ${t('r_' + r)}`).join('; ') + '.';
+      case 'series': return t('s_' + e.fam, e.params);
+      case 'rotation': return t('x_rot', { deg: e.deg, near: e.near ? t('x_rotNear') : '' });
+      case 'odd': return e.fam === 'count' ? t('x_oddCount', { n: e.n, m: e.m }) : e.fam === 'sides' ? t('x_oddSides') : t('x_oddChiral');
+      case 'algebra': return t('x_alg', { v: e.vals.map(v => v[0] + ' = ' + v[1]).join(', ') });
+      case 'memory': return t('x_mem', { s: e.digits.join(' ') });
+    }
+    return '';
+  }
+
+  function typeIcon(type) {
+    const ic = {
+      matrix: `<svg viewBox="0 0 40 40"><rect class="cellbox" x="2" y="2" width="36" height="36"/><path class="cellbox" d="M14 2v36M26 2v36M2 14h36M2 26h36"/><circle class="f2" cx="8" cy="8" r="3.5"/><rect class="f0" x="17" y="17" width="6" height="6"/><text class="qmark sm" x="32" y="35">?</text></svg>`,
+      series: `<svg viewBox="0 0 40 40"><text class="ictext" x="20" y="25">2·4·8</text></svg>`,
+      rotation: `<svg viewBox="0 0 40 40"><path class="pc" d="M8 8h8v8H8zM16 8h8v8h-8zM16 16h8v8h-8zM16 24h8v8h-8z"/><path class="arc" d="M30 10a12 12 0 0 1 2 14"/></svg>`,
+      odd: `<svg viewBox="0 0 40 40"><circle class="f0" cx="11" cy="11" r="6"/><circle class="f0" cx="29" cy="11" r="6"/><circle class="f0" cx="11" cy="29" r="6"/><rect class="f2" x="23" y="23" width="12" height="12"/></svg>`,
+      algebra: `<svg viewBox="0 0 40 40"><text class="ictext" x="20" y="25">▲+●</text></svg>`,
+      memory: `<svg viewBox="0 0 40 40"><rect class="cellq" x="4" y="9" width="32" height="22" rx="5"/><text class="ictext" x="20" y="25">739</text></svg>`
+    };
+    return ic[type];
+  }
+
+  function bellSVG(iq) {
+    const W = 320, H = 120, x = v => 10 + (v - 55) / 90 * (W - 20), y = z => H - 24 - Math.exp(-z * z / 2) * (H - 40);
+    let curve = '', fill = '';
+    for (let v = 55; v <= 145; v += 1) {
+      const p = x(v).toFixed(1) + ',' + y((v - 100) / 15).toFixed(1);
+      curve += (v === 55 ? 'M' : 'L') + p;
+      if (v <= iq) fill += (v === 55 ? 'M' + x(55).toFixed(1) + ',' + (H - 24) + 'L' : 'L') + p;
+    }
+    fill += `L${x(iq).toFixed(1)},${H - 24}Z`;
+    const ticks = [70, 85, 100, 115, 130].map(v => `<text class="tick" x="${x(v).toFixed(1)}" y="${H - 6}">${v}</text><line class="tickline" x1="${x(v).toFixed(1)}" x2="${x(v).toFixed(1)}" y1="${H - 24}" y2="${H - 20}"/>`).join('');
+    return `<svg class="bell" viewBox="0 0 ${W} ${H}"><path class="bellfill" d="${fill}"/><path class="bellline" d="${curve}"/><line class="base" x1="10" x2="${W - 10}" y1="${H - 24}" y2="${H - 24}"/>${ticks}<line class="marker" x1="${x(iq).toFixed(1)}" x2="${x(iq).toFixed(1)}" y1="14" y2="${H - 24}"/><circle class="markerdot" cx="${x(iq).toFixed(1)}" cy="${y((iq - 100) / 15).toFixed(1)}" r="5"/></svg>`;
+  }
+
+  /* ---------------- Scoring ---------------- */
+  function invNorm(p) {
+    const a = [-39.69683028665376, 220.9460984245205, -275.9285104469687, 138.357751867269, -30.66479806614716, 2.506628277459239],
+      b = [-54.47609879822406, 161.5858368580409, -155.6989798598866, 66.80131188771972, -13.28068155288572],
+      c = [-0.007784894002430293, -0.3223964580411365, -2.400758277161838, -2.549732539343734, 4.374664141464968, 2.938163982698783],
+      d = [0.007784695709041462, 0.3224671290700398, 2.445134137142996, 3.754408661907416], pl = 0.02425;
+    let q, r;
+    if (p < pl) { q = Math.sqrt(-2 * Math.log(p)); return (((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) / ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1); }
+    if (p > 1 - pl) { q = Math.sqrt(-2 * Math.log(1 - p)); return -(((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) / ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1); }
+    q = p - 0.5; r = q * q;
+    return (((((a[0] * r + a[1]) * r + a[2]) * r + a[3]) * r + a[4]) * r + a[5]) * q / (((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r + b[4]) * r + 1);
+  }
+  function normCdf(z) {
+    const k = 1 / (1 + 0.2316419 * Math.abs(z)), dd = 0.3989423 * Math.exp(-z * z / 2);
+    const p = dd * k * (0.3193815 + k * (-0.3565638 + k * (1.781478 + k * (-1.821256 + k * 1.330274))));
+    return z > 0 ? 1 - p : p;
+  }
+  function computeIQ(raw, mode, hist) {
+    const fb = FALLBACK[mode];
+    const N = hist ? hist.reduce((s, h) => s + h.n, 0) : 0;
+    let z, pct, cal = false;
+    if (hist && N >= CONFIG.MIN_NORM_N) {
+      let below = 0, eq = 0;
+      hist.forEach(h => { if (h.raw < raw) below += h.n; else if (h.raw === raw) eq += h.n; });
+      let p = (below + eq / 2) / N;
+      p = Math.min(Math.max(p, 0.5 / N), 1 - 0.5 / N);
+      z = invNorm(p); pct = p * 100; cal = true;
+    } else {
+      z = (raw - fb.mean) / fb.sd;
+    }
+    const iq = Math.round(Math.min(145, Math.max(55, 100 + 15 * z)));
+    if (!cal) pct = normCdf((iq - 100) / 15) * 100;
+    const half = Math.round(1.645 * 15 * Math.sqrt(1 - fb.rel));
+    return { iq, pct: Math.round(Math.min(99, Math.max(1, pct))), lo: Math.max(55, iq - half), hi: Math.min(145, iq + half), n: N, cal };
+  }
+  const iqClass = iq => iq < 85 ? 'c1' : iq < 115 ? 'c2' : iq < 130 ? 'c3' : 'c4';
+
+  /* ---------------- Server ---------------- */
+  async function api(action, payload) {
+    const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 15000);
+    try {
+      const r = await fetch(CONFIG.API_URL, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: ctl.signal,
+        body: JSON.stringify(Object.assign({ action, initData }, payload))
+      });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) { const e = new Error(data.error || 'http_' + r.status); e.code = data.error || 'http'; throw e; }
+      return data;
+    } finally { clearTimeout(tm); }
+  }
+
+  /* ---------------- Screens ---------------- */
+  function langSwitch() {
+    return `<div class="lang" role="group">${['uz', 'ru'].map(l => `<button data-act="lang" data-l="${l}" class="${S.lang === l ? 'on' : ''}">${l.toUpperCase()}</button>`).join('')}</div>`;
+  }
+
+  // Inside Telegram the native Back button is used; in a normal browser we draw our own.
+  const backBtn = () => inTg ? '' : `<button class="back" data-act="back" aria-label="${t('back')}">‹</button>`;
+  const top = title => `<header class="top">${backBtn()}<h1>${title}</h1>${langSwitch()}</header>`;
+
+  function renderMenu() {
+    const sample = G.generate('matrix', 2);
+    app.innerHTML = `
+      <header class="top"><h1>${t('title')}</h1>${langSwitch()}</header>
+      <section class="hero">
+        <div class="hero-fig">${matrixSVG(sample.data.cells)}</div>
+        <p class="lead">${t('lead')}</p>
+      </section>
+      <button class="card primary" data-act="intro" data-m="full"><span class="ct">${t('full')}</span><span class="cm">${t('fullMeta')}</span></button>
+      <button class="card" data-act="intro" data-m="quick"><span class="ct">${t('quick')}</span><span class="cm">${t('quickMeta')}</span></button>
+      <button class="card board-card" data-act="board"><span class="ct">${t('board')}</span><span class="cm">${t('boardMeta')}</span></button>
+      <h2 class="sec">${t('practice')}</h2>
+      <p class="muted small">${t('practiceMeta')}</p>
+      <div class="tiles">${G.TYPES.map(ty => `<button class="tile" data-act="practice" data-t="${ty}">${typeIcon(ty)}<span>${t('t_' + ty)}</span></button>`).join('')}</div>
+      <footer class="foot"><button class="link" data-act="about">${t('about')}</button><span class="muted small">${t('disclaimer')}</span></footer>`;
+  }
+
+  function renderIntro() {
+    const n = G.FORMS[S.mode].split(' ').length;
+    app.innerHTML = `
+      ${top(t(S.mode))}
+      <p class="meta-big">${t(S.mode + 'Meta')}</p>
+      <h2 class="sec">${t('before')}</h2>
+      <ol class="rules"><li>${t('rules1')}</li><li>${t('rules2')}</li><li>${t('rules3')}</li></ol>
+      <h2 class="sec">${t('age')}</h2>
+      <div class="chips">${['u16', '16-24', '25-39', '40+'].map(a => `<button class="chip ${S.age === a ? 'on' : ''}" data-act="age" data-a="${a}">${a === 'u16' ? t('ageU16') : a}</button>`).join('')}</div>
+      <p class="muted small">${t('ageNote')}</p>
+      ${initData && S.age !== 'u16' ? `<label class="check"><input type="checkbox" id="showName" data-act="showname" ${S.showName ? 'checked' : ''}><span>${t('showName')}<small>${t('showNameNote')}</small></span></label>` : ''}
+      <button class="btn primary wide" data-act="start" ${S.age ? '' : 'disabled'}>${t('start')} · ${n}</button>`;
+  }
+
+  function fmtTime(ms) { const s = Math.max(0, Math.round(ms / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
+
+  function renderTest() {
+    const it = S.items[S.idx], n = S.items.length, practice = S.mode === 'practice';
+    const chosen = S.answers[S.idx];
+    const showFeedback = practice && chosen !== null;
+    const head = practice
+      ? `<span class="pill">${t('t_' + S.ptype)}</span>`
+      : `<span class="timer ${S.deadline - Date.now() < 60000 ? 'warn' : ''}" id="timer">${fmtTime(S.deadline - Date.now())}</span>`;
+    let nav;
+    if (practice) {
+      nav = showFeedback ? `<button class="btn primary wide" data-act="next">${S.idx === n - 1 ? t('finish') : t('next')}</button>` : '';
+    } else {
+      nav = `<div class="nav"><button class="btn" data-act="prev" ${S.idx === 0 ? 'disabled' : ''}>${t('back')}</button>` +
+        (S.idx === n - 1 ? `<button class="btn primary" data-act="finish">${t('finish')}</button>` : `<button class="btn ${chosen === null ? '' : 'primary'}" data-act="next">${chosen === null ? t('skip') : t('next')}</button>`) + '</div>';
+    }
+    app.innerHTML = `
+      <header class="qhead">${backBtn()}<span class="count">${t('of', { i: S.idx + 1, n })}</span>${head}</header>
+      <div class="progress"><i style="width:${(S.idx / n * 100).toFixed(1)}%"></i></div>
+      <p class="prompt">${promptText(it)}</p>
+      ${stimulusHTML(it, false)}
+      ${optionsHTML(it, chosen, showFeedback ? 'feedback' : 'pick')}
+      ${showFeedback ? `<div class="fb ${chosen === it.answer ? 'good' : 'bad'}"><b>${chosen === it.answer ? t('right') : t('wrongA')}</b> ${esc(explainText(it))}</div>` : ''}
+      ${nav}`;
+    if (it.type === 'memory' && !S.revealed) {
+      clearTimeout(S.memTimer);
+      S.memTimer = setTimeout(() => { S.revealed = true; renderTest(); }, it.data.showMs);
+    }
+  }
+
+  function tickTimer() {
+    const left = S.deadline - Date.now();
+    const el = document.getElementById('timer');
+    if (el) { el.textContent = fmtTime(left); el.classList.toggle('warn', left < 60000); }
+    if (left <= 0) finish();
+  }
+
+  function renderResult() {
+    const R = S.result;
+    if (S.mode === 'practice') {
+      app.innerHTML = `
+        ${top(t('practiceDone'))}
+        <div class="score-big"><span class="iq">${R.raw}<small>/${R.total}</small></span><span class="cls">${t('t_' + S.ptype)}</span></div>
+        <div class="actions">
+          <button class="btn primary" data-act="practice" data-t="${S.ptype}">${t('again')}</button>
+          <button class="btn" data-act="review">${t('review')}</button>
+          <button class="btn" data-act="menu">${t('menu')}</button>
+        </div>`;
+      return;
+    }
+
+    if (R.error) {
+      app.innerHTML = `${top(t(S.mode))}<div class="loading">${t('serverErr')}</div>
+        <div class="actions"><button class="btn primary" data-act="retryfinish">${t('retry')}</button><button class="btn" data-act="menu">${t('menu')}</button></div>`;
+      return;
+    }
+    if (!R.score) {
+      app.innerHTML = `${top(t(S.mode))}<div class="loading">${t('calculating')}</div>`;
+      return;
+    }
+    const sc = R.score;
+    const breakdown = Object.keys(R.byType).map(ty => {
+      const b = R.byType[ty];
+      return `<div class="brow"><span class="bname">${t('t_' + ty)}</span><span class="bbar"><i style="width:${(b.c / b.t * 100).toFixed(0)}%"></i></span><span class="bval">${b.c}/${b.t}</span></div>`;
+    }).join('');
+    let note = sc.cal ? t('calibrated', { n: sc.n }) : R.offline ? t('offline') : t('provisional', { n: sc.n, m: CONFIG.MIN_NORM_N });
+    const extra = [];
+    if (!S.ranked) extra.push(S.startNote === 'rate_limited' ? t('rateLimited') : t('notRanked'));
+    else if (!R.counted) extra.push(t('timeout'));
+    else if (R.repeat) extra.push(t('repeat'));
+    if (S.age === 'u16') extra.push(t('u16'));
+    app.innerHTML = `
+      ${top(t(S.mode))}
+      <div class="score-big"><span class="lbl2">${t('yourIQ')}</span><span class="iq">${sc.iq}</span><span class="cls">${t(iqClass(sc.iq))}</span></div>
+      ${bellSVG(sc.iq)}
+      <ul class="facts">
+        <li>${t(sc.cal ? 'beat' : 'beatEst', { p: sc.pct })}</li>
+        <li>${t('range', { a: sc.lo, b: sc.hi })}</li>
+        ${R.me ? `<li class="rankli">${t('rankLine', { r: R.me.rank, n: R.boardTotal })}</li>` : ''}
+        <li>${t('correct', { c: R.raw, t: R.total })}</li>
+        <li>${t('time', { m: fmtTime(R.duration * 1000) })}</li>
+      </ul>
+      <h2 class="sec">${t('bySection')}</h2>
+      <div class="breakdown">${breakdown}</div>
+      <p class="note">${note}</p>
+      ${extra.map(x => `<p class="note">${x}</p>`).join('')}
+      <div class="actions">
+        <button class="btn primary" data-act="share">${t('share')}</button>
+        <button class="btn" data-act="board">${t('board')}</button>
+        <button class="btn" data-act="review">${t('review')}</button>
+        <button class="btn" data-act="intro" data-m="${S.mode}">${t('again')}</button>
+        <button class="btn" data-act="menu">${t('menu')}</button>
+      </div>`;
+  }
+
+  function renderReview() {
+    app.innerHTML = `
+      ${top(t('review'))}
+      ${S.items.map((it, i) => {
+        const a = S.answers[i], okk = a === it.answer;
+        return `<article class="rv ${okk ? 'good' : 'bad'}">
+          <div class="rvh"><span class="count">${i + 1}</span><span class="pill">${t('t_' + it.type)}</span><span class="rvs">${okk ? '✓' : (a === null ? t('noAnswer') : '✗')}</span></div>
+          <p class="prompt sm">${it.type === 'memory' ? t(it.data.reverse ? 'p_memRev' : 'p_mem') : promptText(it)}</p>
+          ${it.type === 'memory' ? `<div class="stim series">${it.data.digits.map(d => `<span class="num">${d}</span>`).join('')}</div>` : stimulusHTML(it, true)}
+          ${optionsHTML(it, a, 'review')}
+          <p class="fbx">${esc(explainText(it))}</p>
+        </article>`;
+      }).join('')}
+      <div class="actions"><button class="btn primary" data-act="menu">${t('menu')}</button></div>`;
+  }
+
+  function renderBoard() {
+    const B = S.board, mode = S.boardMode;
+    const tabs = `<div class="tabs">${['full', 'quick'].map(m => `<button class="${m === mode ? 'on' : ''}" data-act="boardmode" data-m="${m}">${t(m)}</button>`).join('')}</div>`;
+    let body;
+    if (!B && S.boardErr) body = `<div class="loading">${t('boardOffline')}</div>`;
+    else if (!B) body = `<div class="loading">…</div>`;
+    else {
+      const rows = B.top.map(r => {
+        const sc = computeIQ(r.raw, mode, B.hist);
+        const name = r.me ? (r.name ? esc(r.name) + ' · ' + t('you') : t('hiddenYou')) : (r.name ? esc(r.name) : t('hiddenPlayer'));
+        const medal = r.rank <= 3 ? ` m${r.rank}` : '';
+        return `<li class="lrow${r.me ? ' me' : ''}"><span class="place${medal}">${r.rank}</span><span class="lname">${name}</span><span class="liq">${sc.iq}</span><span class="ltime">${fmtTime(r.sec * 1000)}</span></li>`;
+      }).join('');
+      const meIn = B.top.some(r => r.me);
+      const meRow = B.me && !meIn ? `<li class="lgap">⋯</li><li class="lrow me"><span class="place">${B.me.rank}</span><span class="lname">${B.me.show ? t('you') : t('hiddenYou')}</span><span class="liq">${computeIQ(B.me.raw, mode, B.hist).iq}</span><span class="ltime">${fmtTime(B.me.sec * 1000)}</span></li>` : '';
+      const head = `<li class="lrow lhead"><span>${t('colPlace')}</span><span>${t('colName')}</span><span>${t('colIQ')}</span><span>${t('colTime')}</span></li>`;
+      const toggle = initData && B.me && !B.minor
+        ? `<label class="check"><input type="checkbox" data-act="visibility" ${B.me.show ? 'checked' : ''}><span>${t('showName')}<small>${t('showNameNote')}</small></span></label>`
+        : '';
+      const status = B.me ? '' : `<p class="note">${initData ? t('youNotYet') : t('notRanked')}</p>`;
+      body = `<p class="muted small livebar"><i class="live"></i>${t('participants', { n: B.total })} · ${t('updated', { t: S.boardAt ? S.boardAt.toLocaleTimeString(S.lang === 'ru' ? 'ru-RU' : 'uz-UZ', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '' })}</p>
+        ${B.top.length ? `<ol class="ltable">${head}${rows}${meRow}</ol>` : `<div class="loading">${t('emptyBoard')}</div>`}
+        ${status}${B.minor ? `<p class="note">${t('minorNote')}</p>` : ''}${toggle}
+        <p class="note">${B.total >= CONFIG.MIN_NORM_N ? t('calibrated', { n: B.total }) : t('provisional', { n: B.total, m: CONFIG.MIN_NORM_N })}</p>`;
+    }
+    app.innerHTML = `${top(t('board'))}${tabs}${body}
+      <div class="actions"><button class="btn primary" data-act="intro" data-m="${mode}">${t(mode)}</button><button class="btn" data-act="menu">${t('menu')}</button></div>`;
+  }
+
+  async function loadBoard() {
+    if (S.boardBusy) return;
+    S.boardBusy = true;
+    const mode = S.boardMode;
+    try {
+      const b = await api('board', { mode });
+      if (mode === S.boardMode) { S.board = b; S.boardErr = false; S.boardAt = new Date(); }
+    } catch (e) { S.boardErr = true; }
+    S.boardBusy = false;
+    if (S.screen === 'board') renderBoard();
+  }
+
+  function renderAbout() {
+    app.innerHTML = `
+      ${top(t('aboutTitle'))}
+      <div class="prose">${['about1', 'about2', 'about3', 'about4', 'about5'].map(k => `<p>${t(k, { m: CONFIG.MIN_NORM_N })}</p>`).join('')}</div>
+      <div class="actions"><button class="btn primary" data-act="menu">${t('menu')}</button></div>`;
+  }
+
+  function render() {
+    if (tg && tg.BackButton) { if (S.screen === 'menu') tg.BackButton.hide(); else tg.BackButton.show(); }
+    ({ menu: renderMenu, intro: renderIntro, test: renderTest, result: renderResult, review: renderReview, about: renderAbout, board: renderBoard })[S.screen]();
+    window.scrollTo(0, 0);
+  }
+
+  /* ---------------- Flow ---------------- */
+  function go(screen) {
+    S.screen = screen;
+    clearInterval(S.boardTimer); S.boardTimer = null;
+    if (screen === 'board') { loadBoard(); S.boardTimer = setInterval(() => { if (!document.hidden) loadBoard(); }, 30000); }
+    render();
+  }
+
+  async function startTest() {
+    app.innerHTML = `<div class="loading">${t('loadingTest')}</div>`;
+    S.ranked = false; S.attempt = null; S.startNote = null;
+    let items = null;
+    if (initData) {
+      try {
+        const r = await api('start', { mode: S.mode });
+        items = r.items; S.attempt = r.attempt; S.ranked = true;
+      } catch (e) { S.startNote = e.code || 'network'; }
+    }
+    if (!items) items = G.buildTest(S.mode);   // outside Telegram or server down: local, unranked
+    S.items = items;
+    S.answers = S.items.map(() => null);
+    S.idx = 0; S.start = Date.now(); S.deadline = S.start + G.MINUTES[S.mode] * 60000;
+    clearInterval(S.timer); S.timer = setInterval(tickTimer, 1000);
+    if (tg && tg.enableClosingConfirmation) tg.enableClosingConfirmation();
+    go('test');
+  }
+  function startPractice(type) {
+    S.mode = 'practice'; S.ptype = type;
+    S.items = G.buildPractice(type);
+    S.answers = S.items.map(() => null);
+    S.idx = 0; S.revealed = false; S.start = Date.now();
+    go('test');
+  }
+  function stopTimers() { clearInterval(S.timer); S.timer = null; clearTimeout(S.memTimer); clearTimeout(S.advance); }
+
+  function confirmBox(msg, cb) {
+    if (tg && tg.showConfirm && tg.isVersionAtLeast && tg.isVersionAtLeast('6.2')) tg.showConfirm(msg, cb);
+    else cb(window.confirm(msg));
+  }
+
+  async function finish() {
+    if (S.screen !== 'test') return;
+    stopTimers();
+    if (tg && tg.disableClosingConfirmation) tg.disableClosingConfirmation();
+    const duration = Math.round((Date.now() - S.start) / 1000);
+    S.result = { total: S.items.length, duration, score: null };
+    if (S.mode === 'practice') {
+      Object.assign(S.result, localScore());
+      go('result');
+      return;
+    }
+    go('result');
+    haptic('notificationOccurred', 'success');
+    if (S.ranked) await submitRanked();
+    else await scoreLocal();
+  }
+
+  function localScore() {
+    const byType = {};
+    let raw = 0;
+    S.items.forEach((it, i) => {
+      const b = byType[it.type] || (byType[it.type] = { c: 0, t: 0 });
+      b.t++;
+      if (S.answers[i] === it.answer) { b.c++; raw++; }
+    });
+    return { raw, byType };
+  }
+
+  async function scoreLocal() {
+    Object.assign(S.result, localScore());
+    let hist = null;
+    try { hist = (await api('board', { mode: S.mode })).hist; } catch (e) { S.result.offline = true; }
+    S.result.score = computeIQ(S.result.raw, S.mode, hist);
+    if (S.screen === 'result') render();
+  }
+
+  async function submitRanked() {
+    S.result.error = false;
+    try {
+      const r = await api('finish', { mode: S.mode, attempt: S.attempt, answers: S.answers, age: S.age, lang: S.lang, show: !!S.showName });
+      r.keys.forEach((k, i) => { S.items[i].answer = k.answer; S.items[i].explain = k.explain; });
+      Object.assign(S.result, {
+        raw: r.raw, total: r.total, byType: r.byType, duration: r.duration,
+        counted: r.counted, repeat: r.counted && !r.stored,
+        me: r.board.me, boardTotal: r.board.total
+      });
+      S.result.score = computeIQ(r.raw, S.mode, r.board.hist);
+      S.board = r.board; S.boardMode = S.mode; S.boardAt = new Date();
+    } catch (e) {
+      S.result.error = true;
+    }
+    if (S.screen === 'result') render();
+  }
+
+  function share() {
+    const text = t('shareText', { iq: S.result.score.iq });
+    const url = CONFIG.APP_LINK || location.href;
+    const link = 'https://t.me/share/url?url=' + encodeURIComponent(url) + '&text=' + encodeURIComponent(text);
+    if (tg && tg.openTelegramLink) tg.openTelegramLink(link);
+    else if (navigator.share) navigator.share({ text, url }).catch(() => { });
+    else window.open(link, '_blank');
+  }
+
+  function goBack() {
+    if (S.screen === 'test' && S.mode !== 'practice') {
+      confirmBox(t('exitQ'), ok => { if (ok) { stopTimers(); if (tg && tg.disableClosingConfirmation) tg.disableClosingConfirmation(); go('menu'); } });
+    } else { stopTimers(); go('menu'); }
+  }
+
+  app.addEventListener('click', e => {
+    const b = e.target.closest('[data-act]');
+    if (!b || (b.disabled && b.type !== 'checkbox')) return;
+    const act = b.dataset.act;
+    switch (act) {
+      case 'lang': S.lang = b.dataset.l; store.set('lang', S.lang); render(); break;
+      case 'intro': stopTimers(); S.mode = b.dataset.m; go('intro'); break;
+      case 'age': S.age = b.dataset.a; store.set('age', S.age); render(); break;
+      case 'start': startTest(); break;
+      case 'practice': startPractice(b.dataset.t); break;
+      case 'about': go('about'); break;
+      case 'menu': stopTimers(); go('menu'); break;
+      case 'back': goBack(); break;
+      case 'board': stopTimers(); S.board = null; S.boardErr = false; go('board'); break;
+      case 'boardmode': S.boardMode = b.dataset.m; S.board = null; renderBoard(); loadBoard(); break;
+      case 'retryfinish': S.result.error = false; render(); submitRanked(); break;
+      case 'showname': S.showName = b.checked; store.set('showName', S.showName); break;
+      case 'visibility': {
+        const show = b.checked;
+        b.disabled = true;
+        api('visibility', { mode: S.boardMode, show }).then(bd => { S.board = bd; S.boardAt = new Date(); S.showName = show; store.set('showName', show); })
+          .catch(() => { }).finally(() => { if (S.screen === 'board') renderBoard(); });
+        break;
+      }
+      case 'review': go('review'); break;
+      case 'share': share(); break;
+      case 'pick': {
+        const i = +b.dataset.i;
+        S.answers[S.idx] = i;
+        if (S.mode === 'practice') haptic('notificationOccurred', i === S.items[S.idx].answer ? 'success' : 'error');
+        else haptic('selectionChanged');
+        renderTest();
+        if (S.mode !== 'practice' && S.idx < S.items.length - 1) {
+          clearTimeout(S.advance);
+          const at = S.idx;
+          S.advance = setTimeout(() => { if (S.screen === 'test' && S.idx === at) { S.idx++; renderTest(); window.scrollTo(0, 0); } }, 260);
+        }
+        break;
+      }
+      case 'next':
+        if (S.idx === S.items.length - 1) { finish(); break; }
+        S.idx++; S.revealed = false; renderTest(); window.scrollTo(0, 0); break;
+      case 'prev': if (S.idx > 0) { S.idx--; renderTest(); window.scrollTo(0, 0); } break;
+      case 'finish': {
+        const k = S.answers.filter(a => a === null).length;
+        if (k) confirmBox(t('unansweredQ', { k }), ok => { if (ok) finish(); });
+        else finish();
+        break;
+      }
+    }
+  });
+
+  if (tg) {
+    tg.ready();
+    if (tg.expand) tg.expand();
+    if (tg.BackButton) tg.BackButton.onClick(goBack);
+    document.documentElement.classList.add('in-tg');
+  }
+  render();
+})();
