@@ -5,7 +5,7 @@
   /* ======== SETTINGS ======== */
   const CONFIG = {
     API_URL: 'https://sralcnznpcgnqwdbxmeu.supabase.co/functions/v1/iq',  // your Supabase server function
-    APP_LINK: '',            // e.g. https://t.me/YourIqBot/test  (shared with friends)
+    APP_LINK: 'https://t.me/IQvsAIbot',   // short link used when sharing
     MIN_NORM_N: 300          // results needed before the score uses real data
   };
   // Used until enough real results exist. These are educated guesses, not measured.
@@ -334,9 +334,12 @@
     }).join('');
     let note = sc.cal ? t('calibrated', { n: sc.n }) : R.offline ? t('offline') : t('provisional', { n: sc.n, m: CONFIG.MIN_NORM_N });
     const extra = [];
+    let rankNote = '';
     if (!S.ranked) extra.push(S.startNote === 'rate_limited' ? t('rateLimited') : t('notRanked'));
-    else if (!R.counted) extra.push(t('timeout'));
-    else if (R.repeat) extra.push(t('repeat'));
+    else if (!R.inTime) extra.push(t('timeout'));
+    else if (R.improved && R.me) rankNote = t('improved', { r: R.me.rank });
+    else if (R.counted && R.me) rankNote = t('notImproved', { iq: computeIQ(R.me.raw, S.mode, R.hist).iq });
+    else if (!R.counted && R.nextAt) rankNote = t('notCountedYet', { t: fmtWhen(R.nextAt) });
     if (S.age === 'u16') extra.push(t('u16'));
     app.innerHTML = `
       ${top(t(S.mode))}
@@ -345,7 +348,7 @@
       <ul class="facts">
         <li>${t(sc.cal ? 'beat' : 'beatEst', { p: sc.pct })}</li>
         <li>${t('range', { a: sc.lo, b: sc.hi })}</li>
-        ${R.me ? `<li class="rankli">${t('rankLine', { r: R.me.rank, n: R.boardTotal })}</li>` : ''}
+        ${R.me ? `<li class="rankli">${t('rankLine', { r: R.me.rank, n: R.boardTotal })}${rankNote ? `<small>${rankNote}</small>` : ''}</li>` : ''}
         <li>${t('correct', { c: R.raw, t: R.total })}</li>
         <li>${t('time', { m: fmtTime(R.duration * 1000) })}</li>
       </ul>
@@ -353,13 +356,28 @@
       <div class="breakdown">${breakdown}</div>
       <p class="note">${note}</p>
       ${extra.map(x => `<p class="note">${x}</p>`).join('')}
+      ${S.ranked && R.me ? notifyBox(R.notify) : ''}
       <div class="actions">
-        <button class="btn primary" data-act="share">${t('share')}</button>
+        <button class="btn primary" data-act="share" ${S.sharing ? 'disabled' : ''}>${S.sharing ? t('sharing') : t('share')}</button>
         <button class="btn" data-act="board">${t('board')}</button>
         <button class="btn" data-act="review">${t('review')}</button>
         <button class="btn" data-act="intro" data-m="${S.mode}">${t('again')}</button>
         <button class="btn" data-act="menu">${t('menu')}</button>
       </div>`;
+  }
+
+  function fmtWhen(iso) {
+    const d = new Date(iso), now = new Date();
+    const time = d.toLocaleTimeString(S.lang === 'ru' ? 'ru-RU' : 'uz-UZ', { hour: '2-digit', minute: '2-digit' });
+    return d.toDateString() === now.toDateString() ? time : t('tomorrowAt', { t: time });
+  }
+
+  // Opt-in switch for "you were overtaken" messages from the bot.
+  function notifyBox(on) {
+    return `<div class="notify${on ? ' on' : ''}">
+      <div><b>${t('notifyTitle')}</b><small>${S.notifyErr ? t('notifyDenied') : t('notifyText')}</small></div>
+      <button class="btn ${on ? '' : 'primary'}" data-act="notify" data-on="${on ? '0' : '1'}" ${S.notifyBusy ? 'disabled' : ''}>${on ? t('notifyOff') : t('notifyOn')}</button>
+    </div>`;
   }
 
   function renderReview() {
@@ -401,6 +419,7 @@
       body = `<p class="muted small livebar"><i class="live"></i>${t('participants', { n: B.total })} · ${t('updated', { t: S.boardAt ? S.boardAt.toLocaleTimeString(S.lang === 'ru' ? 'ru-RU' : 'uz-UZ', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '' })}</p>
         ${B.top.length ? `<ol class="ltable">${head}${rows}${meRow}</ol>` : `<div class="loading">${t('emptyBoard')}</div>`}
         ${status}${B.minor ? `<p class="note">${t('minorNote')}</p>` : ''}${toggle}
+        ${initData && B.me ? notifyBox(B.notify) : ''}
         <p class="note">${B.total >= CONFIG.MIN_NORM_N ? t('calibrated', { n: B.total }) : t('provisional', { n: B.total, m: CONFIG.MIN_NORM_N })}</p>`;
     }
     app.innerHTML = `${top(t('board'))}${tabs}${body}
@@ -515,8 +534,8 @@
       r.keys.forEach((k, i) => { S.items[i].answer = k.answer; S.items[i].explain = k.explain; });
       Object.assign(S.result, {
         raw: r.raw, total: r.total, byType: r.byType, duration: r.duration,
-        counted: r.counted, repeat: r.counted && !r.stored,
-        me: r.board.me, boardTotal: r.board.total
+        inTime: r.inTime, counted: r.counted, improved: r.improved, nextAt: r.next_at,
+        me: r.board.me, boardTotal: r.board.total, hist: r.board.hist, notify: !!r.board.notify
       });
       S.result.score = computeIQ(r.raw, S.mode, r.board.hist);
       S.board = r.board; S.boardMode = S.mode; S.boardAt = new Date();
@@ -526,14 +545,42 @@
     if (S.screen === 'result') render();
   }
 
-  function share() {
+  // Best: a picture card prepared by the bot (Telegram 8.0+). Otherwise a short text + bot link.
+  async function share() {
     const text = t('shareText', { iq: S.result.score.iq });
-    const url = CONFIG.APP_LINK || location.href;
-    const link = 'https://t.me/share/url?url=' + encodeURIComponent(url) + '&text=' + encodeURIComponent(text);
+    if (tg && tg.shareMessage && tg.isVersionAtLeast && tg.isVersionAtLeast('8.0') && S.ranked && S.attempt) {
+      S.sharing = true; renderResult();
+      try {
+        const r = await api('share', { mode: S.mode, attempt: S.attempt, lang: S.lang });
+        S.sharing = false; renderResult();
+        tg.shareMessage(r.id);
+        return;
+      } catch (e) { S.sharing = false; renderResult(); }
+    }
+    const link = 'https://t.me/share/url?url=' + encodeURIComponent(CONFIG.APP_LINK) + '&text=' + encodeURIComponent(text);
     if (tg && tg.openTelegramLink) tg.openTelegramLink(link);
-    else if (navigator.share) navigator.share({ text, url }).catch(() => { });
+    else if (navigator.share) navigator.share({ text, url: CONFIG.APP_LINK }).catch(() => { });
     else window.open(link, '_blank');
   }
+
+  async function setNotify(on) {
+    S.notifyErr = false;
+    if (on && tg && tg.requestWriteAccess && tg.isVersionAtLeast && tg.isVersionAtLeast('6.9')) {
+      const allowed = (tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUnsafe.user.allows_write_to_pm)
+        || await new Promise(res => tg.requestWriteAccess(ok => res(ok)));
+      if (!allowed) { S.notifyErr = true; rerender(); return; }
+    }
+    S.notifyBusy = true; rerender();
+    const mode = S.screen === 'board' ? S.boardMode : S.mode;
+    try {
+      const b = await api('notify_set', { mode, on, lang: S.lang });
+      if (S.screen === 'board') { S.board = b; S.boardAt = new Date(); }
+      if (S.result) S.result.notify = !!b.notify;
+      haptic('notificationOccurred', 'success');
+    } catch (e) { S.notifyErr = true; }
+    S.notifyBusy = false; rerender();
+  }
+  const rerender = () => (S.screen === 'board' ? renderBoard() : S.screen === 'result' ? renderResult() : null);
 
   function goBack() {
     if (S.screen === 'test' && S.mode !== 'practice') {
@@ -567,6 +614,7 @@
       }
       case 'review': go('review'); break;
       case 'share': share(); break;
+      case 'notify': setNotify(b.dataset.on === '1'); break;
       case 'pick': {
         const i = +b.dataset.i;
         S.answers[S.idx] = i;

@@ -40,11 +40,21 @@ and the server function `iq` (`supabase/functions/iq/`) deployed. `API_URL` in `
 - Questions for ranked tests are created **on the server**; the phone gets them without answers.
   Answers are scored on the server, so a score can't be faked by editing the app.
 - Every request is checked against Telegram's signature (`BOT_TOKEN`), so each result belongs to a real Telegram account.
-- Only each person's **first** finished attempt per mode counts. Max 30 attempts per person per day.
+- The ranking keeps each person's **best** attempt; one attempt per 24 hours is counted (others are shown but not ranked).
+  IQ norms still use only each person's **first** attempt, so practice doesn't inflate scores. Max 30 attempts per person per day.
 - Names are opt-in (Telegram first name only) and can be switched off on the ranking page. Under-16s are never shown.
 - Attempts over the time limit (+90 s) or finished too fast (< 4 min full / < 2 min quick) don't enter the ranking.
 - Outside Telegram (normal browser) the test still works but is not ranked.
 - The table refreshes every 30 seconds while open.
+
+## Notifications and sharing
+- Players can switch on **rank notifications**. Every hour the server checks; if someone dropped 3+ places,
+  the bot writes to them (at most once per 48 h) with a button to retake the test. A new personal record also gets a message.
+  Turning notifications off deletes the stored Telegram ID.
+- **Share** creates a picture card on the server (IQ, curve, rank) and Telegram's share dialog sends it with a short caption
+  and a "take the test" button. Older Telegram versions fall back to a short text + `t.me/IQvsAIbot`.
+- The bot replies to /start with an "open test" button and has a menu button that opens the app.
+- Server parts: Supabase function `iq` (`supabase/functions/iq/`), hourly job `iq-notify` (Database → Cron), bucket `share` (Storage).
 
 ## How the score works
 - **Fixed structure, random content.** The 32-question test always has the same type and difficulty

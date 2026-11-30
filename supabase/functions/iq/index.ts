@@ -1,7 +1,10 @@
-// IQ test server: hands out questions without answers, scores them, keeps the ranking.
-// Secrets needed: BOT_TOKEN (from BotFather). SUPABASE_URL and the service key are provided by Supabase.
+// IQ test server: questions without answers, scoring, ranking, share cards,
+// rank notifications and the bot's /start reply.
+// Secret needed: BOT_TOKEN. SUPABASE_URL and the service key are provided by Supabase.
 import './gen.js';
-import { validateInitData, playerId, mulberry32, strip, score, cleanName } from './core.ts';
+import { Image } from 'https://deno.land/x/imagescript@1.3.0/mod.ts';
+import { validateInitData, playerId, mulberry32, strip, score, cleanName, iqFrom, iqClass } from './core.ts';
+import { renderCard } from './card.ts';
 
 // deno-lint-ignore no-explicit-any
 const G = (globalThis as any).IQGen;
@@ -11,6 +14,36 @@ const SB_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
 const FORM_VERSION = 1;
 const GRACE_SEC = 90;
 const MODES = ['full', 'quick'];
+const APP_URL = 'https://ismoiljonmominov8-stack.github.io/IQtest/';   // the Mini App page
+const BOT_LINK = 'https://t.me/IQvsAIbot';                             // short link people share
+const FN_URL = 'https://sralcnznpcgnqwdbxmeu.supabase.co/functions/v1/iq';
+const FONT = 'https://cdn.jsdelivr.net/npm/dejavu-fonts-ttf@2.37.3/ttf/';
+
+const T = {
+  uz: {
+    full: 'To\'liq test', quick: 'Tezkor test',
+    label: 'Mening IQ balim', c1: 'O\'rtachadan past', c2: 'O\'rtacha', c3: 'O\'rtachadan yuqori', c4: 'Juda yuqori',
+    pct: 'Odamlarning taxminan {p}% idan yuqori', rank: 'Reytingda: #{r} / {n}',
+    cta: 'Sen meni ortda qoldira olasanmi? 😎', caption: 'Mening IQ balim: {iq} 🧠\nSen meni ortda qoldira olasanmi? 😎',
+    btnTest: '🧠 IQ testni topshirish', btnOpen: '🧠 Testni boshlash',
+    drop: '📉 {k} kishi sizni ortda qoldirdi: endi «{m}» reytingida #{r} / {n} o\'rindasiz.\nQayta topshirib, o\'rningizni qaytarib oling! 💪',
+    up: '📈 Yangi rekord! «{m}» reytingida #{a} → #{b}. Shunday davom eting! 🔥',
+    on: '🔔 Xabarnomalar yoqildi. Kimdir sizni reytingda ortda qoldirsa, shu yerga yozaman.'
+  },
+  ru: {
+    full: 'Полный тест', quick: 'Быстрый тест',
+    label: 'Мой IQ', c1: 'Ниже среднего', c2: 'Средний', c3: 'Выше среднего', c4: 'Очень высокий',
+    pct: 'Выше, чем примерно у {p}% людей', rank: 'Место в рейтинге: {r} из {n}',
+    cta: 'Сможешь обойти меня? 😎', caption: 'Мой IQ: {iq} 🧠\nСможешь обойти меня? 😎',
+    btnTest: '🧠 Пройти IQ-тест', btnOpen: '🧠 Начать тест',
+    drop: '📉 Вас обогнали ({k}): теперь вы #{r} из {n} в рейтинге «{m}».\nПройдите тест снова и верните своё место! 💪',
+    up: '📈 Новый рекорд! В рейтинге «{m}»: #{a} → #{b}. Так держать! 🔥',
+    on: '🔔 Уведомления включены. Если вас обгонят в рейтинге, я напишу сюда.'
+  }
+};
+type Lang = keyof typeof T;
+const tr = (lang: Lang, k: keyof typeof T.uz, p: Record<string, string | number> = {}) =>
+  Object.keys(p).reduce((s, x) => s.split('{' + x + '}').join(String(p[x])), T[lang][k]);
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -20,15 +53,57 @@ const CORS = {
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
 
+function sbHeaders(extra: Record<string, string> = {}) {
+  const h: Record<string, string> = { apikey: SB_KEY, ...extra };
+  if (SB_KEY.startsWith('eyJ')) h.Authorization = 'Bearer ' + SB_KEY;
+  return h;
+}
 async function rpc(name: string, args: Record<string, unknown>) {
-  const headers: Record<string, string> = { apikey: SB_KEY, 'Content-Type': 'application/json' };
-  if (SB_KEY.startsWith('eyJ')) headers.Authorization = 'Bearer ' + SB_KEY;
-  const r = await fetch(`${SB_URL}/rest/v1/rpc/${name}`, { method: 'POST', headers, body: JSON.stringify(args) });
+  const r = await fetch(`${SB_URL}/rest/v1/rpc/${name}`, { method: 'POST', headers: sbHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify(args) });
   if (!r.ok) throw new Error(`${name} ${r.status} ${await r.text()}`);
   return r.json();
 }
-
 const board = (mode: string, player: string) => rpc('iq_board', { p_mode: mode, p_form: FORM_VERSION, p_player: player });
+
+// deno-lint-ignore no-explicit-any
+async function tgApi(method: string, payload: Record<string, unknown>): Promise<any> {
+  const r = await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/${method}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+  });
+  return r.json();
+}
+const openButton = (lang: Lang) => ({ inline_keyboard: [[{ text: tr(lang, 'btnTest'), web_app: { url: APP_URL } }]] });
+const sendTo = (chatId: number, text: string, lang: Lang) =>
+  tgApi('sendMessage', { chat_id: chatId, text, reply_markup: openButton(lang), link_preview_options: { is_disabled: true } });
+
+async function webhookSecret() {
+  const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(BOT_TOKEN), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const s = new Uint8Array(await crypto.subtle.sign('HMAC', k, new TextEncoder().encode('iq-webhook')));
+  return Array.from(s).map(x => x.toString(16).padStart(2, '0')).join('').slice(0, 48);
+}
+
+let fontCache: { bold: Uint8Array; reg: Uint8Array } | null = null;
+async function fonts() {
+  if (!fontCache) {
+    const [b, r] = await Promise.all(['DejaVuSans-Bold.ttf', 'DejaVuSans.ttf'].map(f => fetch(FONT + f).then(x => x.arrayBuffer())));
+    fontCache = { bold: new Uint8Array(b), reg: new Uint8Array(r) };
+  }
+  return fontCache;
+}
+
+// deno-lint-ignore no-explicit-any
+async function handleUpdate(req: Request, upd: any) {
+  if (req.headers.get('x-telegram-bot-api-secret-token') !== await webhookSecret()) return json({ ok: false }, 401);
+  const msg = upd.message;
+  if (msg && msg.chat && msg.chat.type === 'private' && typeof msg.text === 'string' && msg.text.startsWith('/start')) {
+    const lang: Lang = (msg.from && msg.from.language_code === 'ru') ? 'ru' : 'uz';
+    const hello = lang === 'ru'
+      ? 'Привет! 👋 Это IQ-тест: каждый раз новые вопросы, рейтинг и тренировка.\nНажмите кнопку ниже, чтобы начать.'
+      : 'Salom! 👋 Bu IQ test: har safar yangi savollar, reyting va mashq rejimi.\nBoshlash uchun pastdagi tugmani bosing.';
+    await tgApi('sendMessage', { chat_id: msg.chat.id, text: hello, reply_markup: { inline_keyboard: [[{ text: tr(lang, 'btnOpen'), web_app: { url: APP_URL } }]] } });
+  }
+  return json({ ok: true });
+}
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
@@ -37,17 +112,38 @@ Deno.serve(async (req) => {
   // deno-lint-ignore no-explicit-any
   let body: any;
   try { body = await req.json(); } catch { return json({ error: 'bad_json' }, 400); }
-  const action = String(body.action || '');
-  const mode = String(body.mode || '');
-  if (!MODES.includes(mode)) return json({ error: 'bad_mode' }, 400);
 
   try {
+    if (body && typeof body.update_id === 'number') return await handleUpdate(req, body);   // Telegram webhook
+    const action = String(body.action || '');
+
+    // Safe to call by anyone: idempotent, fixed targets.
+    if (action === 'setup') {
+      if (!BOT_TOKEN) return json({ error: 'not_configured' }, 503);
+      const hook = await tgApi('setWebhook', { url: FN_URL, secret_token: await webhookSecret(), allowed_updates: ['message'] });
+      const menu = await tgApi('setChatMenuButton', { menu_button: { type: 'web_app', text: 'IQ test', web_app: { url: APP_URL } } });
+      return json({ webhook: hook.ok, menu: menu.ok, hook_desc: hook.description || null });
+    }
+    if (action === 'notify') {
+      if (!BOT_TOKEN) return json({ error: 'not_configured' }, 503);
+      const due = await rpc('iq_notify_job', {});
+      let sent = 0;
+      for (const d of due) {
+        const lang: Lang = d.lang === 'ru' ? 'ru' : 'uz';
+        const res = await sendTo(d.tg_id, tr(lang, 'drop', { k: d.new - d.old, m: tr(lang, d.mode), r: d.new, n: d.total }), lang);
+        if (res.ok) sent++;
+        else if (res.error_code === 403 || res.error_code === 400) await rpc('iq_notify_set', { p_player: d.player, p_tg: d.tg_id, p_lang: lang, p_on: false });
+      }
+      return json({ due: due.length, sent });
+    }
+
+    const mode = String(body.mode || '');
+    if (!MODES.includes(mode)) return json({ error: 'bad_mode' }, 400);
     const user = await validateInitData(String(body.initData || ''), BOT_TOKEN);
     const player = user ? await playerId(user.id) : '';
+    const lang: Lang = body.lang === 'ru' ? 'ru' : 'uz';
 
-    if (action === 'board') {
-      return json(await board(mode, player));
-    }
+    if (action === 'board') return json(await board(mode, player));
 
     if (!BOT_TOKEN) return json({ error: 'not_configured' }, 503);
     if (!user) return json({ error: 'unauthorized' }, 401);
@@ -69,28 +165,79 @@ Deno.serve(async (req) => {
       if (!sc) return json({ error: 'bad_answers' }, 400);
 
       const age = ['u16', '16-24', '25-39', '40+'].includes(body.age) ? body.age : '16-24';
-      const lang = body.lang === 'ru' ? 'ru' : 'uz';
       const show = body.show === true && age !== 'u16';
-      const counted = duration_sec <= G.MINUTES[mode] * 60 + GRACE_SEC;
-      let stored = false;
-      if (counted) {
-        stored = await rpc('iq_save', {
+      const inTime = duration_sec <= G.MINUTES[mode] * 60 + GRACE_SEC;
+      // deno-lint-ignore no-explicit-any
+      let rec: any = { counted: false, improved: false };
+      if (inTime) {
+        rec = await rpc('iq_record', {
           p_mode: mode, p_form: FORM_VERSION, p_raw: sc.raw, p_total: items.length, p_dur: duration_sec,
           p_age: age, p_lang: lang, p_player: player, p_name: show ? cleanName(user) : null,
           p_show: show, p_attempt: body.attempt
         });
       }
+      const bd = await board(mode, player);
+      // A better place after a retake: tell them in the bot chat too (only if notifications are on).
+      if (rec.improved && rec.prev_rank && rec.rank && rec.rank < rec.prev_rank && bd.notify) {
+        await sendTo(user.id, tr(lang, 'up', { m: tr(lang, mode as 'full'), a: rec.prev_rank, b: rec.rank }), lang).catch(() => null);
+      }
       return json({
         raw: sc.raw, total: items.length, byType: sc.byType, duration: duration_sec,
-        counted, stored,
+        inTime, counted: !!rec.counted, improved: !!rec.improved, first: !!rec.first, next_at: rec.next_at || null,
         keys: items.map((it: { answer: number; explain: unknown }) => ({ answer: it.answer, explain: it.explain })),
-        board: await board(mode, player)
+        board: bd
       });
     }
 
     if (action === 'visibility') {
       await rpc('iq_set_name', { p_player: player, p_show: body.show === true, p_name: cleanName(user) });
       return json(await board(mode, player));
+    }
+
+    if (action === 'notify_set') {
+      if (body.on === true) {
+        // The confirmation message doubles as the permission check.
+        const res = await sendTo(user.id, tr(lang, 'on'), lang);
+        if (!res.ok) return json({ error: 'no_write_access' }, 403);
+      }
+      await rpc('iq_notify_set', { p_player: player, p_tg: user.id, p_lang: lang, p_on: body.on === true });
+      return json(await board(mode, player));
+    }
+
+    if (action === 'share') {
+      // Card shows the IQ of the player's own finished attempt; never a number sent by the phone.
+      const r = await fetch(`${SB_URL}/rest/v1/iq_attempts?select=raw,mode&id=eq.${encodeURIComponent(String(body.attempt || ''))}&player=eq.${player}&finished_at=not.is.null`,
+        { headers: sbHeaders() });
+      const rows = r.ok ? await r.json() : [];
+      if (!rows.length || rows[0].raw === null || rows[0].mode !== mode) return json({ error: 'attempt' }, 404);
+      const raw = rows[0].raw;
+      const bd = await board(mode, player);
+      const s = iqFrom(raw, mode, bd.hist);
+      const isBest = bd.me && bd.me.raw === raw;
+      const jpg = await renderCard(Image, {
+        iq: s.iq, label: tr(lang, 'label'), cls: tr(lang, iqClass(s.iq) as 'c1'),
+        pctLine: tr(lang, 'pct', { p: s.pct }),
+        rankLine: isBest ? tr(lang, 'rank', { r: bd.me.rank, n: bd.total }) : undefined,
+        cta: tr(lang, 'cta'), link: BOT_LINK
+      }, await fonts());
+      const path = `${player}-${mode}.jpg`;
+      const up = await fetch(`${SB_URL}/storage/v1/object/share/${path}`, {
+        method: 'POST', headers: sbHeaders({ 'Content-Type': 'image/jpeg', 'x-upsert': 'true', 'cache-control': '60' }), body: jpg
+      });
+      if (!up.ok) throw new Error('upload ' + up.status + ' ' + await up.text());
+      const url = `${SB_URL}/storage/v1/object/public/share/${path}?v=${Date.now()}`;
+      const prep = await tgApi('savePreparedInlineMessage', {
+        user_id: user.id,
+        result: {
+          type: 'photo', id: crypto.randomUUID().slice(0, 32), photo_url: url, thumbnail_url: url,
+          photo_width: 900, photo_height: 1120,
+          caption: tr(lang, 'caption', { iq: s.iq }),
+          reply_markup: { inline_keyboard: [[{ text: tr(lang, 'btnTest'), url: BOT_LINK }]] }
+        },
+        allow_user_chats: true, allow_group_chats: true, allow_channel_chats: true
+      });
+      if (!prep.ok) return json({ error: 'prepare', detail: prep.description || null, image: url }, 502);
+      return json({ id: prep.result.id, image: url });
     }
 
     return json({ error: 'bad_action' }, 400);
