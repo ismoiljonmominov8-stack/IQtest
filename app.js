@@ -571,14 +571,52 @@
       if (!allowed) { S.notifyErr = true; rerender(); return; }
     }
     S.notifyBusy = true; rerender();
-    const mode = S.screen === 'board' ? S.boardMode : S.mode;
+    const mode = (S.screen === 'board' ? S.boardMode : S.mode) || 'full';
     try {
       const b = await api('notify_set', { mode, on, lang: S.lang });
+      store.set('notifyOn', on);
       if (S.screen === 'board') { S.board = b; S.boardAt = new Date(); }
       if (S.result) S.result.notify = !!b.notify;
       haptic('notificationOccurred', 'success');
     } catch (e) { S.notifyErr = true; }
     S.notifyBusy = false; rerender();
+    return !S.notifyErr;
+  }
+
+  function toast(msg) {
+    const el = document.createElement('div');
+    el.className = 'toast'; el.textContent = msg;
+    document.body.appendChild(el);
+    setTimeout(() => el.remove(), 3500);
+  }
+
+  // First visit inside Telegram: explain the reminders and ask once (again after 3 days, max twice).
+  function maybeAskNotify() {
+    if (!initData || store.get('notifyOn', false)) return;
+    const ask = store.get('notifyAsk', { n: 0, at: 0 });
+    if (ask.n >= 2 || Date.now() - ask.at < 3 * 86400000) return;
+    store.set('notifyAsk', { n: ask.n + 1, at: Date.now() });
+    const bg = document.createElement('div');
+    bg.className = 'sheet-bg';
+    bg.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-labelledby="askT">
+        <div class="bell" aria-hidden="true">🔔</div>
+        <h2 id="askT"></h2><p></p>
+        <button class="btn primary wide" data-ask="yes"></button>
+        <button class="btn wide ghost" data-ask="no"></button>
+      </div>`;
+    bg.querySelector('h2').textContent = t('askTitle');
+    bg.querySelector('p').textContent = t('askText');
+    bg.querySelector('[data-ask=yes]').textContent = t('askAllow');
+    bg.querySelector('[data-ask=no]').textContent = t('askLater');
+    document.body.appendChild(bg);
+    requestAnimationFrame(() => bg.classList.add('open'));
+    const close = () => { bg.classList.remove('open'); setTimeout(() => bg.remove(), 250); };
+    bg.addEventListener('click', async e => {
+      const b = e.target.closest('[data-ask]');
+      if (!b && e.target !== bg) return;
+      close();
+      if (b && b.dataset.ask === 'yes') toast((await setNotify(true)) ? t('askDone') : t('askFail'));
+    });
   }
   const rerender = () => (S.screen === 'board' ? renderBoard() : S.screen === 'result' ? renderResult() : null);
 
@@ -648,4 +686,5 @@
     document.documentElement.classList.add('in-tg');
   }
   render();
+  setTimeout(maybeAskNotify, 1200);
 })();

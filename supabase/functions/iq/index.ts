@@ -28,7 +28,7 @@ const T = {
     btnTest: '🧠 IQ testni topshirish', btnOpen: '🧠 Testni boshlash',
     drop: '📉 {k} kishi sizni ortda qoldirdi: endi «{m}» reytingida #{r} / {n} o\'rindasiz.\nQayta topshirib, o\'rningizni qaytarib oling! 💪',
     up: '📈 Yangi rekord! «{m}» reytingida #{a} → #{b}. Shunday davom eting! 🔥',
-    on: '🔔 Xabarnomalar yoqildi. Kimdir sizni reytingda ortda qoldirsa, shu yerga yozaman.'
+    on: '🔔 Eslatmalar yoqildi! Kechqurun mashg\'ulot haqida eslatib turaman, kimdir sizni reytingda ortda qoldirsa, xabar beraman.\nO\'chirish: /stop'
   },
   ru: {
     full: 'Полный тест', quick: 'Быстрый тест',
@@ -38,10 +38,49 @@ const T = {
     btnTest: '🧠 Пройти IQ-тест', btnOpen: '🧠 Начать тест',
     drop: '📉 Вас обогнали ({k}): теперь вы #{r} из {n} в рейтинге «{m}».\nПройдите тест снова и верните своё место! 💪',
     up: '📈 Новый рекорд! В рейтинге «{m}»: #{a} → #{b}. Так держать! 🔥',
-    on: '🔔 Уведомления включены. Если вас обгонят в рейтинге, я напишу сюда.'
+    on: '🔔 Напоминания включены! Вечером напомню о тренировке, а если вас обгонят в рейтинге, сообщу.\nОтключить: /stop'
   }
 };
 type Lang = keyof typeof T;
+
+// Evening reminders (21:00 Tashkent). {r} = place in ranking. Rotated by day.
+const DAILY = {
+  uz: {
+    any: [
+      '🧠 Kechki mashq vaqti! Tezkor test atigi 12 daqiqa, savollar esa har safar yangi.',
+      '🧩 Matritsalar, sonlar qatori, figuralar… Bugun 10 daqiqa ajratib, miyangizni charxlang.',
+      '⚡ Mashq mahoratni oshiradi. Bugun bitta tezkor test yoki mashq bo\'limini yeching!',
+      '🌙 Uxlashdan oldin miya uchun kichik mashq: qaysi turdagi savollarda eng kuchlisiz?',
+      '🎯 Kichik maqsad: bugun bitta mashq bo\'limini 10 dan 10 ga yechish. Uddalaysizmi?'
+    ],
+    ranked: [
+      '🏆 Reytingdagi o\'rningiz: #{r}. Bugungi urinish hisobga olinadi, rekordni yangilash vaqti!',
+      '🔥 #{r} o\'rindasiz. Bitta yaxshi urinish sizni bir necha pog\'ona yuqoriga ko\'taradi!',
+      '💪 Bugun #{r} o\'rindan yuqoriga chiqishga tayyormisiz? Yangi savollar sizni kutmoqda.'
+    ],
+    stop: 'Xabarlarni to\'xtatish: /stop'
+  },
+  ru: {
+    any: [
+      '🧠 Время вечерней тренировки! Быстрый тест всего 12 минут, а вопросы каждый раз новые.',
+      '🧩 Матрицы, числовые ряды, фигуры… Уделите сегодня 10 минут, чтобы размять мозг.',
+      '⚡ Тренировка делает сильнее. Пройдите сегодня быстрый тест или один раздел тренировки!',
+      '🌙 Небольшая разминка для ума перед сном: в каких вопросах вы сильнее всего?',
+      '🎯 Маленькая цель: решить сегодня один раздел тренировки на 10 из 10. Получится?'
+    ],
+    ranked: [
+      '🏆 Ваше место в рейтинге: #{r}. Сегодняшняя попытка засчитается, время обновить рекорд!',
+      '🔥 Вы на #{r} месте. Одна удачная попытка поднимет вас на несколько позиций!',
+      '💪 Готовы подняться выше #{r} места? Новые вопросы уже ждут.'
+    ],
+    stop: 'Отключить сообщения: /stop'
+  }
+};
+function dailyText(lang: Lang, rank: number | null, canRetake: boolean) {
+  const day = Math.floor(Date.now() / 86400000);
+  const pool = rank && canRetake && day % 2 === 0 ? DAILY[lang].ranked : DAILY[lang].any;
+  return pool[day % pool.length].split('{r}').join(String(rank)) + '\n\n' + DAILY[lang].stop;
+}
 const tr = (lang: Lang, k: keyof typeof T.uz, p: Record<string, string | number> = {}) =>
   Object.keys(p).reduce((s, x) => s.split('{' + x + '}').join(String(p[x])), T[lang][k]);
 
@@ -95,6 +134,14 @@ async function fonts() {
 async function handleUpdate(req: Request, upd: any) {
   if (req.headers.get('x-telegram-bot-api-secret-token') !== await webhookSecret()) return json({ ok: false }, 401);
   const msg = upd.message;
+  if (msg && msg.chat && msg.chat.type === 'private' && typeof msg.text === 'string' && msg.text.startsWith('/stop') && msg.from) {
+    const lang: Lang = msg.from.language_code === 'ru' ? 'ru' : 'uz';
+    await rpc('iq_notify_set', { p_player: await playerId(msg.from.id), p_tg: msg.from.id, p_lang: lang, p_on: false });
+    await tgApi('sendMessage', { chat_id: msg.chat.id, text: lang === 'ru'
+      ? '🔕 Сообщения отключены. Включить снова можно кнопкой 🔔 в приложении.'
+      : '🔕 Xabarlar o\'chirildi. Qayta yoqish uchun ilovadagi 🔔 tugmasini bosing.' });
+    return json({ ok: true });
+  }
   if (msg && msg.chat && msg.chat.type === 'private' && typeof msg.text === 'string' && msg.text.startsWith('/start')) {
     const lang: Lang = (msg.from && msg.from.language_code === 'ru') ? 'ru' : 'uz';
     const hello = lang === 'ru'
@@ -133,6 +180,21 @@ Deno.serve(async (req) => {
         const res = await sendTo(d.tg_id, tr(lang, 'drop', { k: d.new - d.old, m: tr(lang, d.mode), r: d.new, n: d.total }), lang);
         if (res.ok) sent++;
         else if (res.error_code === 403 || res.error_code === 400) await rpc('iq_notify_set', { p_player: d.player, p_tg: d.tg_id, p_lang: lang, p_on: false });
+      }
+      return json({ due: due.length, sent });
+    }
+
+    if (action === 'daily') {
+      if (!BOT_TOKEN) return json({ error: 'not_configured' }, 503);
+      const due = await rpc('iq_daily_job', {});
+      let sent = 0;
+      for (const d of due) {
+        const lang: Lang = d.lang === 'ru' ? 'ru' : 'uz';
+        const res = await sendTo(d.tg_id, dailyText(lang, d.rank, d.can_retake), lang);
+        if (res.ok) sent++;
+        else if (res.error_code === 403 || res.error_code === 400) await rpc('iq_notify_set', { p_player: d.player, p_tg: d.tg_id, p_lang: lang, p_on: false });
+        if (res.error_code === 429) await new Promise(r => setTimeout(r, 1500));
+        else await new Promise(r => setTimeout(r, 40));   // stay under Telegram's ~30 messages/second
       }
       return json({ due: due.length, sent });
     }
