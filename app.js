@@ -31,7 +31,10 @@
     showName: store.get('showName', false), ranked: false, attempt: null, startNote: null,
     boardMode: 'full', board: null, boardErr: false, boardAt: null, boardTimer: null, boardBusy: false
   };
-  const initData = (tg && tg.initData) || '';
+  // Login data is trusted only inside a real Telegram window (app webview or web.telegram.org frame).
+  // A copied link that carries someone else's #tgWebAppData opened in a browser is treated as a guest.
+  const realTg = !!(window.TelegramWebviewProxy || window.external && 'notify' in window.external || window.parent !== window);
+  const initData = (realTg && tg && tg.initData) || '';
 
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   function t(k, p) {

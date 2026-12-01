@@ -81,6 +81,36 @@ function dailyText(lang: Lang, rank: number | null, canRetake: boolean) {
   const pool = rank && canRetake && day % 2 === 0 ? DAILY[lang].ranked : DAILY[lang].any;
   return pool[day % pool.length].split('{r}').join(String(rank)) + '\n\n' + DAILY[lang].stop;
 }
+// deno-lint-ignore no-explicit-any
+function adminText(st: any) {
+  const now = new Date().toLocaleString('uz-UZ', { timeZone: 'Asia/Tashkent', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  const ages = st.ages || {};
+  const top = (st.top || []).map((t: { name: string; raw: number; sec: number }, i: number) =>
+    `${['🥇', '🥈', '🥉'][i]} ${t.name}: ${t.raw}/32 · ${Math.floor(t.sec / 60)}:${String(t.sec % 60).padStart(2, '0')}`).join('\n') || '—';
+  return [
+    `📊 IQ test statistikasi · ${now}`,
+    '',
+    '👥 Foydalanuvchilar',
+    `Jami: ${st.players} · bugun yangi: ${st.players_today}`,
+    `Faol: bugun ${st.active_today} · 7 kunda ${st.active_7d}`,
+    '',
+    '🧠 Testlar',
+    `Bugun: boshlangan ${st.started_today} · yakunlangan ${st.finished_today}`,
+    `Jami: boshlangan ${st.started_total} · yakunlangan ${st.finished_total}`,
+    '',
+    '🔔 Obunachilar (eslatmalar)',
+    `Jami: ${st.subs} · bugun yangi: ${st.subs_today} · bugun eslatma olgan: ${st.reminded_today}`,
+    '',
+    '🏆 Reyting',
+    `To'liq: ${st.rank_full} · Tezkor: ${st.rank_quick} · ismi ko'rinadigan: ${st.named}`,
+    top,
+    '',
+    `🌐 Til: UZ ${st.lang_uz} · RU ${st.lang_ru}`,
+    `🎂 Yosh: <16: ${ages['u16'] || 0} · 16-24: ${ages['16-24'] || 0} · 25-39: ${ages['25-39'] || 0} · 40+: ${ages['40+'] || 0}`
+  ].join('\n');
+}
+const adminKeyboard = { inline_keyboard: [[{ text: '🔄 Yangilash', callback_data: 'stats' }]] };
+
 const tr = (lang: Lang, k: keyof typeof T.uz, p: Record<string, string | number> = {}) =>
   Object.keys(p).reduce((s, x) => s.split('{' + x + '}').join(String(p[x])), T[lang][k]);
 
@@ -133,7 +163,34 @@ async function fonts() {
 // deno-lint-ignore no-explicit-any
 async function handleUpdate(req: Request, upd: any) {
   if (req.headers.get('x-telegram-bot-api-secret-token') !== await webhookSecret()) return json({ ok: false }, 401);
+  const cb = upd.callback_query;
+  if (cb && cb.data === 'stats' && cb.from) {
+    if (!await rpc('iq_is_admin', { p_tg: cb.from.id })) { await tgApi('answerCallbackQuery', { callback_query_id: cb.id }); return json({ ok: true }); }
+    const st = await rpc('iq_admin_stats', {});
+    await tgApi('editMessageText', { chat_id: cb.message.chat.id, message_id: cb.message.message_id, text: adminText(st), reply_markup: adminKeyboard });
+    await tgApi('answerCallbackQuery', { callback_query_id: cb.id, text: '✅' });
+    return json({ ok: true });
+  }
   const msg = upd.message;
+  const isPriv = msg && msg.chat && msg.chat.type === 'private' && typeof msg.text === 'string' && msg.from;
+  if (isPriv && msg.text.startsWith('/admin')) {
+    const code = msg.text.split(/\s+/)[1] || '';
+    const ok = await rpc('iq_admin_claim', { p_tg: msg.from.id, p_code: code });
+    if (ok) {
+      await tgApi('setMyCommands', { commands: [{ command: 'stats', description: 'Statistika' }, { command: 'stop', description: 'Eslatmalarni o\'chirish' }], scope: { type: 'chat', chat_id: msg.chat.id } });
+      await tgApi('sendMessage', { chat_id: msg.chat.id, text: '✅ Siz admin sifatida qo\'shildingiz. Statistika: /stats' });
+    } else {
+      await tgApi('sendMessage', { chat_id: msg.chat.id, text: '❌ Kod noto\'g\'ri yoki eskirgan.' });
+    }
+    return json({ ok: true });
+  }
+  if (isPriv && msg.text.startsWith('/stats')) {
+    if (await rpc('iq_is_admin', { p_tg: msg.from.id })) {
+      const st = await rpc('iq_admin_stats', {});
+      await tgApi('sendMessage', { chat_id: msg.chat.id, text: adminText(st), reply_markup: adminKeyboard });
+      return json({ ok: true });
+    }
+  }
   if (msg && msg.chat && msg.chat.type === 'private' && typeof msg.text === 'string' && msg.text.startsWith('/stop') && msg.from) {
     const lang: Lang = msg.from.language_code === 'ru' ? 'ru' : 'uz';
     await rpc('iq_notify_set', { p_player: await playerId(msg.from.id), p_tg: msg.from.id, p_lang: lang, p_on: false });
@@ -167,7 +224,7 @@ Deno.serve(async (req) => {
     // Safe to call by anyone: idempotent, fixed targets.
     if (action === 'setup') {
       if (!BOT_TOKEN) return json({ error: 'not_configured' }, 503);
-      const hook = await tgApi('setWebhook', { url: FN_URL, secret_token: await webhookSecret(), allowed_updates: ['message'] });
+      const hook = await tgApi('setWebhook', { url: FN_URL, secret_token: await webhookSecret(), allowed_updates: ['message', 'callback_query'] });
       const menu = await tgApi('setChatMenuButton', { menu_button: { type: 'web_app', text: 'IQ test', web_app: { url: APP_URL } } });
       return json({ webhook: hook.ok, menu: menu.ok, hook_desc: hook.description || null });
     }
@@ -201,7 +258,8 @@ Deno.serve(async (req) => {
 
     const mode = String(body.mode || '');
     if (!MODES.includes(mode)) return json({ error: 'bad_mode' }, 400);
-    const user = await validateInitData(String(body.initData || ''), BOT_TOKEN);
+    // Login data older than 3 h is refused, so links that once leaked it can't be replayed.
+    const user = await validateInitData(String(body.initData || ''), BOT_TOKEN, 3 * 3600);
     const player = user ? await playerId(user.id) : '';
     const lang: Lang = body.lang === 'ru' ? 'ru' : 'uz';
 
@@ -238,6 +296,7 @@ Deno.serve(async (req) => {
           p_show: show, p_attempt: body.attempt
         });
       }
+      await rpc('iq_touch_finished', { p_player: player, p_lang: lang }).catch(() => null);
       const bd = await board(mode, player);
       // A better place after a retake: tell them in the bot chat too (only if notifications are on).
       if (rec.improved && rec.prev_rank && rec.rank && rec.rank < rec.prev_rank && bd.notify) {
