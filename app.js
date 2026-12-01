@@ -28,7 +28,7 @@
     screen: 'menu', mode: null, ptype: null, items: [], answers: [], idx: 0,
     start: 0, deadline: 0, timer: null, memTimer: null, revealed: false,
     age: store.get('age', null), result: null,
-    showName: store.get('showName', false), ranked: false, attempt: null, startNote: null,
+    showName: store.get('showName', false), theme: store.get('theme', 'auto'), ranked: false, attempt: null, startNote: null,
     boardMode: 'full', board: null, boardErr: false, boardAt: null, boardTimer: null, boardBusy: false
   };
   // Login data is trusted only inside a real Telegram window (app webview or web.telegram.org frame).
@@ -231,29 +231,59 @@
   }
 
   /* ---------------- Screens ---------------- */
+  /* ---------- Theme: auto (Telegram) / light / dark ---------- */
+  const THEME_BG = { light: '#f5f6fa', dark: '#0f1218' };
+  function systemDark() {
+    if (tg && tg.colorScheme) return tg.colorScheme === 'dark';
+    return !!(window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
+  }
+  const effectiveTheme = () => S.theme === 'auto' ? (systemDark() ? 'dark' : 'light') : S.theme;
+  function applyTheme() {
+    const th = effectiveTheme();
+    document.documentElement.dataset.theme = th;
+    try {
+      if (tg && tg.isVersionAtLeast && tg.isVersionAtLeast('6.1')) {
+        tg.setHeaderColor(THEME_BG[th]); tg.setBackgroundColor(THEME_BG[th]);
+      }
+      if (tg && tg.isVersionAtLeast && tg.isVersionAtLeast('7.10') && tg.setBottomBarColor) tg.setBottomBarColor(THEME_BG[th]);
+    } catch (e) { /* older Telegram */ }
+  }
+  const SUN = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></svg>';
+  const MOON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>';
+  const themeBtn = () => `<button class="theme-btn" data-act="theme" aria-label="${t(effectiveTheme() === 'dark' ? 'toLight' : 'toDark')}" title="${t(effectiveTheme() === 'dark' ? 'toLight' : 'toDark')}">${effectiveTheme() === 'dark' ? SUN : MOON}</button>`;
+
   function langSwitch() {
     return `<div class="lang" role="group">${['uz', 'ru'].map(l => `<button data-act="lang" data-l="${l}" class="${S.lang === l ? 'on' : ''}">${l.toUpperCase()}</button>`).join('')}</div>`;
   }
 
   // Inside Telegram the native Back button is used; in a normal browser we draw our own.
   const backBtn = () => inTg ? '' : `<button class="back" data-act="back" aria-label="${t('back')}">‹</button>`;
-  const top = title => `<header class="top">${backBtn()}<h1>${title}</h1>${langSwitch()}</header>`;
+  const top = title => `<header class="top">${backBtn()}<h1>${title}</h1>${themeBtn()}${langSwitch()}</header>`;
+
+  const ICON = {
+    guide: '<svg viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/><path d="M9 8h7M9 12h5"/></svg>',
+    full: '<svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 8h8M8 12h8M8 16h5"/><path d="m14.5 16 1.5 1.5 3-3"/></svg>',
+    quick: '<svg viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>',
+    board: '<svg viewBox="0 0 24 24"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0zM7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4"/></svg>',
+    go: '<svg viewBox="0 0 24 24" class="chev"><path d="m9 6 6 6-6 6"/></svg>'
+  };
+  const navCard = (cls, act, extra, icon, title, meta) =>
+    `<button class="nav ${cls}" data-act="${act}" ${extra}><span class="ic">${ICON[icon]}</span><span class="tx"><span class="ct">${title}</span><span class="cm">${meta}</span></span>${ICON.go}</button>`;
 
   function renderMenu() {
-    const sample = G.generate('matrix', 2);
     app.innerHTML = `
-      <header class="top"><h1>${t('title')}</h1>${langSwitch()}</header>
-      <section class="hero">
-        <div class="hero-fig">${matrixSVG(sample.data.cells)}</div>
-        <p class="lead">${t('lead')}</p>
-      </section>
-      <button class="card primary" data-act="intro" data-m="full"><span class="ct">${t('full')}</span><span class="cm">${t('fullMeta')}</span></button>
-      <button class="card" data-act="intro" data-m="quick"><span class="ct">${t('quick')}</span><span class="cm">${t('quickMeta')}</span></button>
-      <button class="card board-card" data-act="board"><span class="ct">${t('board')}</span><span class="cm">${t('boardMeta')}</span></button>
+      <header class="top"><h1>${t('title')}</h1>${themeBtn()}${langSwitch()}</header>
+      <p class="lead">${t('lead')}</p>
+      ${navCard('c-guide', 'about', '', 'guide', t('guide'), t('guideMeta'))}
+      ${navCard('c-full hero-btn', 'intro', 'data-m="full"', 'full', t('full'), t('fullMeta'))}
+      <div class="pair">
+        ${navCard('c-quick', 'intro', 'data-m="quick"', 'quick', t('quick'), t('quickShort'))}
+        ${navCard('c-board', 'board', '', 'board', t('board'), t('boardShort'))}
+      </div>
       <h2 class="sec">${t('practice')}</h2>
       <p class="muted small">${t('practiceMeta')}</p>
-      <div class="tiles">${G.TYPES.map(ty => `<button class="tile" data-act="practice" data-t="${ty}">${typeIcon(ty)}<span>${t('t_' + ty)}</span></button>`).join('')}</div>
-      <footer class="foot"><button class="link" data-act="about">${t('about')}</button><span class="muted small">${t('disclaimer')}</span></footer>`;
+      <div class="tiles">${G.TYPES.map(ty => `<button class="tile t-${ty}" data-act="practice" data-t="${ty}"><span class="tic">${typeIcon(ty)}</span><span>${t('t_' + ty)}</span></button>`).join('')}</div>
+      <footer class="foot"><span class="muted small">${t('disclaimer')}</span></footer>`;
   }
 
   function renderIntro() {
@@ -362,9 +392,9 @@
       ${S.ranked && R.me ? notifyBox(R.notify) : ''}
       <div class="actions">
         <button class="btn primary" data-act="share" ${S.sharing ? 'disabled' : ''}>${S.sharing ? t('sharing') : t('share')}</button>
-        <button class="btn" data-act="board">${t('board')}</button>
-        <button class="btn" data-act="review">${t('review')}</button>
-        <button class="btn" data-act="intro" data-m="${S.mode}">${t('again')}</button>
+        <button class="btn tint-green" data-act="board">${t('board')}</button>
+        <button class="btn tint-purple" data-act="review">${t('review')}</button>
+        <button class="btn tint-orange" data-act="intro" data-m="${S.mode}">${t('again')}</button>
         <button class="btn" data-act="menu">${t('menu')}</button>
       </div>`;
   }
@@ -443,7 +473,12 @@
 
   function renderAbout() {
     app.innerHTML = `
-      ${top(t('aboutTitle'))}
+      ${top(t('guide'))}
+      <ol class="steps">${[1, 2, 3, 4, 5].map(i => `<li><b>${t('g' + i + 't')}</b><span>${t('g' + i)}</span></li>`).join('')}</ol>
+      <div class="howto">
+        ${navCard('c-full', 'intro', 'data-m="full"', 'full', t('full'), t('fullMeta'))}
+      </div>
+      <h2 class="sec">${t('aboutTitle')}</h2>
       <div class="prose">${['about1', 'about2', 'about3', 'about4', 'about5'].map(k => `<p>${t(k, { m: CONFIG.MIN_NORM_N })}</p>`).join('')}</div>
       <div class="actions"><button class="btn primary" data-act="menu">${t('menu')}</button></div>`;
   }
@@ -634,6 +669,9 @@
     if (!b || (b.disabled && b.type !== 'checkbox')) return;
     const act = b.dataset.act;
     switch (act) {
+      case 'theme':
+        S.theme = effectiveTheme() === 'dark' ? 'light' : 'dark';
+        store.set('theme', S.theme); applyTheme(); haptic('impactOccurred', 'light'); render(); break;
       case 'lang': S.lang = b.dataset.l; store.set('lang', S.lang); render(); break;
       case 'intro': stopTimers(); S.mode = b.dataset.m; go('intro'); break;
       case 'age': S.age = b.dataset.a; store.set('age', S.age); render(); break;
@@ -688,6 +726,8 @@
     if (tg.BackButton) tg.BackButton.onClick(goBack);
     document.documentElement.classList.add('in-tg');
   }
+  applyTheme();
+  if (tg && tg.onEvent) tg.onEvent('themeChanged', () => { if (S.theme === 'auto') { applyTheme(); render(); } });
   render();
   setTimeout(maybeAskNotify, 1200);
 })();

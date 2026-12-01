@@ -6,20 +6,22 @@
 <title>IQ test</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
-/* Colours follow the user's Telegram theme; fallbacks cover a normal browser. */
-:root{
-  --bg:var(--tg-theme-bg-color,#ffffff);
-  --ink:var(--tg-theme-text-color,#14171c);
-  --muted:var(--tg-theme-hint-color,#7c8591);
-  --card:var(--tg-theme-secondary-bg-color,#f1f3f6);
-  --accent:var(--tg-theme-button-color,#2f7cf6);
-  --accent-ink:var(--tg-theme-button-text-color,#ffffff);
-  --line:color-mix(in srgb,var(--ink) 14%,transparent);
-  --good:#1fa760;--bad:#e2453c;
-  color-scheme:light dark;
+/* Two palettes. The app sets data-theme="light|dark" (auto = follows Telegram). */
+:root,:root[data-theme=light]{
+  color-scheme:light;
+  --bg:#f5f6fa;--card:#ffffff;--card2:#eef0f5;--ink:#14171c;--muted:#6b7380;
+  --line:rgba(20,23,28,.10);--shadow:0 1px 2px rgba(20,23,28,.06),0 4px 14px rgba(20,23,28,.06);
+  --accent:#2f6df6;--accent-ink:#fff;
+  --blue:#2f6df6;--blue2:#5b8cff;--orange:#f2730f;--green:#119c64;--purple:#6d4cf5;--teal:#0d9e9a;--pink:#d93a86;
+  --good:#16a05f;--bad:#e2453c;
 }
-@media (prefers-color-scheme:dark){
-  :root:not(.in-tg){--bg:#17191d;--ink:#eef1f5;--muted:#8d96a3;--card:#22262c;--accent:#5a9bff}
+:root[data-theme=dark]{
+  color-scheme:dark;
+  --bg:#0f1218;--card:#191e27;--card2:#222834;--ink:#eef1f5;--muted:#8f98a6;
+  --line:rgba(238,241,245,.10);--shadow:0 1px 2px rgba(0,0,0,.4);
+  --accent:#5b8cff;--accent-ink:#fff;
+  --blue:#4d7fff;--blue2:#7aa2ff;--orange:#ff8f3a;--green:#2bc283;--purple:#8f74ff;--teal:#2cc6c0;--pink:#f062a6;
+  --good:#2bc283;--bad:#ff6158;
 }
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0;background:var(--bg);color:var(--ink)}
@@ -36,7 +38,6 @@ h1{font-size:26px;line-height:1.1;letter-spacing:-.02em;margin:0;flex:1}
 .hero-fig svg{width:100%;display:block}
 .lead{margin:0;font-size:17px}
 .card{display:flex;flex-direction:column;align-items:flex-start;width:100%;text-align:left;border:0;border-radius:16px;background:var(--card);padding:16px 18px;margin-bottom:10px}
-.card.primary{background:var(--accent);color:var(--accent-ink)}
 .ct{font-size:19px;font-weight:700}
 .cm{font-size:14px;opacity:.8}
 .sec{font-size:18px;margin:22px 0 6px}
@@ -149,9 +150,67 @@ svg{overflow:visible}
 .rv .num{font-size:18px;min-width:42px;padding:6px}
 .fbx{font-size:14px;color:var(--muted);margin:0}
 .prose p{margin:0 0 12px}
+/* ---------- redesign: header, nav buttons, tiles ---------- */
+.theme-btn{border:0;width:38px;height:38px;border-radius:12px;background:var(--card);box-shadow:var(--shadow);display:grid;place-items:center;flex:none}
+.theme-btn svg{width:20px;height:20px;fill:none;stroke:var(--ink);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.lang{background:var(--card);box-shadow:var(--shadow)}
+.lang button.on{background:var(--accent);color:var(--accent-ink);box-shadow:none}
+.lead{margin:-4px 0 14px;color:var(--muted);font-size:15px}
+.nav{--c:var(--blue);display:flex;align-items:center;gap:14px;width:100%;text-align:left;border:0;border-radius:18px;padding:14px 14px 14px 14px;margin-bottom:10px;background:var(--card);box-shadow:var(--shadow);transition:transform .12s}
+.nav:active{transform:scale(.98)}
+.nav .ic{flex:none;width:46px;height:46px;border-radius:14px;display:grid;place-items:center;background:color-mix(in srgb,var(--c) 15%,transparent)}
+.nav .ic svg{width:24px;height:24px;fill:none;stroke:var(--c);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.nav .tx{flex:1;display:flex;flex-direction:column}
+.nav .ct{font-size:17px;font-weight:700;line-height:1.25}
+.nav .cm{font-size:13px;color:var(--muted);margin-top:2px}
+.nav .chev{width:20px;height:20px;flex:none;fill:none;stroke:var(--muted);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.c-guide{--c:var(--purple);border:1.5px solid color-mix(in srgb,var(--purple) 35%,transparent)}
+.c-full{--c:var(--blue)}.c-quick{--c:var(--orange)}.c-board{--c:var(--green)}
+.hero-btn{background:linear-gradient(135deg,#2a63e8,#5b8cff);color:#fff;padding:18px 16px;box-shadow:0 6px 20px color-mix(in srgb,var(--blue) 35%,transparent)}
+.hero-btn .ic{background:rgba(255,255,255,.18)}
+.hero-btn .ic svg,.hero-btn .chev{stroke:#fff}
+.hero-btn .ct{font-size:20px}
+.hero-btn .cm{color:rgba(255,255,255,.85)}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.pair .nav{flex-direction:column;align-items:flex-start;gap:10px;margin:0;padding:14px}
+.pair .nav .chev{display:none}
+.pair .nav .ct{font-size:16px}
+.c-board .ic{position:relative}
+.c-board .ic::after{content:"";position:absolute;top:6px;right:6px;width:8px;height:8px;border-radius:50%;background:var(--green);box-shadow:0 0 0 3px var(--card);animation:pulse 2s infinite}
+.tiles{gap:10px}
+.tile{--c:var(--blue);background:var(--card);box-shadow:var(--shadow);border-radius:16px;padding:14px 6px 12px;font-weight:600}
+.tile .tic{width:52px;height:52px;border-radius:15px;display:grid;place-items:center;background:color-mix(in srgb,var(--c) 14%,transparent)}
+.tile .tic svg{width:38px;height:38px}
+.t-matrix{--c:var(--blue)}.t-series{--c:var(--orange)}.t-rotation{--c:var(--teal)}
+.t-odd{--c:var(--pink)}.t-algebra{--c:var(--purple)}.t-memory{--c:var(--green)}
+.tile .pc{fill:var(--c)}
+.tile .ictext{fill:var(--c)}
+.tile .f2{fill:var(--c);stroke:var(--c)}
+.tile:active{transform:scale(.97)}
+/* buttons everywhere */
+.btn{background:var(--card);box-shadow:var(--shadow);border-radius:14px}
+.btn.primary{background:linear-gradient(135deg,#2a63e8,#5b8cff);color:#fff;box-shadow:0 4px 14px color-mix(in srgb,var(--blue) 30%,transparent)}
+.btn.tint-green{background:color-mix(in srgb,var(--green) 14%,var(--card));color:var(--green)}
+.btn.tint-purple{background:color-mix(in srgb,var(--purple) 14%,var(--card));color:var(--purple)}
+.btn.tint-orange{background:color-mix(in srgb,var(--orange) 14%,var(--card));color:var(--orange)}
+.btn.ghost{box-shadow:none}
+.card,.facts li,.rv,.ltable,.notify{box-shadow:var(--shadow)}
+.facts li,.ltable,.notify{background:var(--card)}
+.opt{background:var(--card);box-shadow:var(--shadow)}
+.chip{background:var(--card)}
+.num{background:var(--card);box-shadow:var(--shadow)}
+.tabs{background:var(--card2)}
+.tabs button.on{background:var(--card)}
+.timer,.pill{background:var(--card);box-shadow:var(--shadow)}
+/* guide steps */
+.steps{list-style:none;counter-reset:s;padding:0;margin:0 0 14px;display:grid;gap:10px}
+.steps li{counter-increment:s;display:grid;grid-template-columns:34px minmax(0,1fr);column-gap:12px;background:var(--card);box-shadow:var(--shadow);border-radius:16px;padding:12px 14px}
+.steps li::before{content:counter(s);grid-row:span 2;width:34px;height:34px;border-radius:11px;display:grid;place-items:center;font-weight:800;color:#fff;background:var(--purple)}
+.steps li:nth-child(2)::before{background:var(--blue)}.steps li:nth-child(3)::before{background:var(--orange)}
+.steps li:nth-child(4)::before{background:var(--green)}.steps li:nth-child(5)::before{background:var(--teal)}
+.steps b{font-size:16px}
+.steps span{color:var(--muted);font-size:14px}
 /* ranking */
-.card.board-card{border:1.5px solid color-mix(in srgb,var(--accent) 40%,transparent);background:color-mix(in srgb,var(--accent) 8%,var(--bg))}
-.board-card .ct::before{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--good);margin-right:8px;vertical-align:2px;box-shadow:0 0 0 3px color-mix(in srgb,var(--good) 25%,transparent)}
 .tabs{display:grid;grid-template-columns:1fr 1fr;background:var(--card);border-radius:12px;padding:3px;margin-bottom:10px}
 .tabs button{border:0;background:none;border-radius:10px;padding:9px 6px;font-weight:600;color:var(--muted)}
 .tabs button.on{background:var(--bg);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.12)}
@@ -200,8 +259,8 @@ svg{overflow:visible}
   <pattern id="hatch" patternUnits="userSpaceOnUse" width="6" height="6" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6"/></pattern>
 </defs></svg>
 <main id="app"></main>
-<script src="gen.js?v=5"></script>
-<script src="i18n.js?v=5"></script>
-<script src="app.js?v=5"></script>
+<script src="gen.js?v=6"></script>
+<script src="i18n.js?v=6"></script>
+<script src="app.js?v=6"></script>
 </body>
 </html>
