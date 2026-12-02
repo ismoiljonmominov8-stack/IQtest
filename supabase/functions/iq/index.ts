@@ -109,6 +109,7 @@ function adminText(st: any) {
     `🎂 Yosh: <16: ${ages['u16'] || 0} · 16-24: ${ages['16-24'] || 0} · 25-39: ${ages['25-39'] || 0} · 40+: ${ages['40+'] || 0}`
   ].join('\n');
 }
+const ADMIN_CMDS = [{ command: 'send', description: 'Obunachilarga xabar yuborish' }, { command: 'stats', description: 'Statistika' }, { command: 'cancel', description: 'Yuborishni bekor qilish' }, { command: 'stop', description: 'Eslatmalarni o\'chirish' }];
 const adminKeyboard = { inline_keyboard: [[{ text: '🔄 Yangilash', callback_data: 'stats' }]] };
 
 const tr = (lang: Lang, k: keyof typeof T.uz, p: Record<string, string | number> = {}) =>
@@ -160,10 +161,54 @@ async function fonts() {
   return fontCache;
 }
 
+// Copies the admin's message to every subscriber, each with an "open test" button in their language.
+async function runBroadcast(id: number, adminChat: number, b: { chat_id: number; message_id: number; to: { player: string; tg_id: number; lang: string }[] }) {
+  let sent = 0, failed = 0;
+  for (const r of b.to) {
+    const lang: Lang = r.lang === 'ru' ? 'ru' : 'uz';
+    let res = await tgApi('copyMessage', { chat_id: r.tg_id, from_chat_id: b.chat_id, message_id: b.message_id, reply_markup: openButton(lang) });
+    if (res.error_code === 429) {
+      await new Promise(x => setTimeout(x, ((res.parameters && res.parameters.retry_after) || 2) * 1000));
+      res = await tgApi('copyMessage', { chat_id: r.tg_id, from_chat_id: b.chat_id, message_id: b.message_id, reply_markup: openButton(lang) });
+    }
+    if (res.ok) sent++;
+    else {
+      failed++;
+      if (res.error_code === 403) await rpc('iq_notify_set', { p_player: r.player, p_tg: r.tg_id, p_lang: lang, p_on: false }).catch(() => null);
+    }
+    await new Promise(x => setTimeout(x, 40));   // ~25 messages/second, under Telegram's limit
+  }
+  await rpc('iq_bc_finish', { p_id: id, p_status: 'done', p_total: b.to.length, p_sent: sent, p_failed: failed });
+  await tgApi('sendMessage', { chat_id: adminChat, text: `✅ Xabar yuborildi: ${sent} / ${b.to.length}` + (failed ? `\n⚠️ Yetib bormadi: ${failed} (botni bloklaganlar ro'yxatdan chiqarildi)` : '') });
+}
+
 // deno-lint-ignore no-explicit-any
 async function handleUpdate(req: Request, upd: any) {
   if (req.headers.get('x-telegram-bot-api-secret-token') !== await webhookSecret()) return json({ ok: false }, 401);
   const cb = upd.callback_query;
+  if (cb && cb.from && typeof cb.data === 'string' && /^bc_(ok|no):\d+$/.test(cb.data)) {
+    const [kind, idStr] = cb.data.split(':'); const id = Number(idStr);
+    const chat = cb.message.chat.id, mid = cb.message.message_id;
+    if (kind === 'bc_no') {
+      await rpc('iq_bc_cancel', { p_id: id, p_tg: cb.from.id });
+      await tgApi('editMessageText', { chat_id: chat, message_id: mid, text: '❌ Bekor qilindi.' });
+      await tgApi('answerCallbackQuery', { callback_query_id: cb.id });
+      return json({ ok: true });
+    }
+    const b = await rpc('iq_bc_claim', { p_id: id, p_tg: cb.from.id });
+    if (!b) { await tgApi('answerCallbackQuery', { callback_query_id: cb.id, text: 'Allaqachon yuborilgan yoki eskirgan.' }); return json({ ok: true }); }
+    await tgApi('editMessageText', { chat_id: chat, message_id: mid, text: `⏳ Yuborilmoqda: ${b.to.length} kishiga…` });
+    await tgApi('answerCallbackQuery', { callback_query_id: cb.id });
+    const job = runBroadcast(id, chat, b).catch(async (e) => {
+      console.error(e);
+      await rpc('iq_bc_finish', { p_id: id, p_status: 'done', p_total: b.to.length, p_sent: 0, p_failed: b.to.length }).catch(() => null);
+      await tgApi('sendMessage', { chat_id: chat, text: '⚠️ Yuborishda xatolik bo\'ldi.' });
+    });
+    // deno-lint-ignore no-explicit-any
+    const rt = (globalThis as any).EdgeRuntime;
+    if (rt && rt.waitUntil) rt.waitUntil(job); else await job;
+    return json({ ok: true });
+  }
   if (cb && cb.data === 'stats' && cb.from) {
     if (!await rpc('iq_is_admin', { p_tg: cb.from.id })) { await tgApi('answerCallbackQuery', { callback_query_id: cb.id }); return json({ ok: true }); }
     const st = await rpc('iq_admin_stats', {});
@@ -172,12 +217,36 @@ async function handleUpdate(req: Request, upd: any) {
     return json({ ok: true });
   }
   const msg = upd.message;
+  const anyPriv = msg && msg.chat && msg.chat.type === 'private' && msg.from;
+  const txt = anyPriv && typeof msg.text === 'string' ? msg.text : '';
+  if (anyPriv && (txt.startsWith('/send') || txt.startsWith('/cancel'))) {
+    if (await rpc('iq_is_admin', { p_tg: msg.from.id })) {
+      const on = txt.startsWith('/send');
+      await rpc('iq_bc_await', { p_tg: msg.from.id, p_on: on });
+      await tgApi('setMyCommands', { commands: ADMIN_CMDS, scope: { type: 'chat', chat_id: msg.chat.id } });
+      await tgApi('sendMessage', { chat_id: msg.chat.id, text: on
+        ? '✍️ Obunachilarga yubormoqchi bo\'lgan xabarni yuboring: matn, rasm (izoh bilan) yoki video.\nXabar ostiga «🧠 IQ testni topshirish» tugmasi avtomatik qo\'shiladi.\nBekor qilish: /cancel'
+        : '❌ Bekor qilindi.' });
+      return json({ ok: true });
+    }
+  }
+  if (anyPriv && !txt.startsWith('/')) {
+    const id = await rpc('iq_bc_draft', { p_tg: msg.from.id, p_chat: msg.chat.id, p_msg: msg.message_id });
+    if (id) {
+      const st = await rpc('iq_admin_stats', {});
+      await tgApi('copyMessage', { chat_id: msg.chat.id, from_chat_id: msg.chat.id, message_id: msg.message_id, reply_markup: openButton('uz') });
+      await tgApi('sendMessage', { chat_id: msg.chat.id,
+        text: `👆 Obunachilar xabarni shunday ko'radi.\nYuborilsinmi? Qabul qiluvchilar: ${st.subs} kishi.`,
+        reply_markup: { inline_keyboard: [[{ text: `✅ Yuborish (${st.subs})`, callback_data: `bc_ok:${id}` }, { text: '❌ Bekor qilish', callback_data: `bc_no:${id}` }]] } });
+      return json({ ok: true });
+    }
+  }
   const isPriv = msg && msg.chat && msg.chat.type === 'private' && typeof msg.text === 'string' && msg.from;
   if (isPriv && msg.text.startsWith('/admin')) {
     const code = msg.text.split(/\s+/)[1] || '';
     const ok = await rpc('iq_admin_claim', { p_tg: msg.from.id, p_code: code });
     if (ok) {
-      await tgApi('setMyCommands', { commands: [{ command: 'stats', description: 'Statistika' }, { command: 'stop', description: 'Eslatmalarni o\'chirish' }], scope: { type: 'chat', chat_id: msg.chat.id } });
+      await tgApi('setMyCommands', { commands: ADMIN_CMDS, scope: { type: 'chat', chat_id: msg.chat.id } });
       await tgApi('sendMessage', { chat_id: msg.chat.id, text: '✅ Siz admin sifatida qo\'shildingiz. Statistika: /stats' });
     } else {
       await tgApi('sendMessage', { chat_id: msg.chat.id, text: '❌ Kod noto\'g\'ri yoki eskirgan.' });
@@ -187,6 +256,7 @@ async function handleUpdate(req: Request, upd: any) {
   if (isPriv && msg.text.startsWith('/stats')) {
     if (await rpc('iq_is_admin', { p_tg: msg.from.id })) {
       const st = await rpc('iq_admin_stats', {});
+      await tgApi('setMyCommands', { commands: ADMIN_CMDS, scope: { type: 'chat', chat_id: msg.chat.id } });
       await tgApi('sendMessage', { chat_id: msg.chat.id, text: adminText(st), reply_markup: adminKeyboard });
       return json({ ok: true });
     }
