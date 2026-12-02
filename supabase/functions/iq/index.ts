@@ -234,6 +234,8 @@ async function runSurvey(adminChat: number, to: { player: string; tg_id: number;
   }
   await tgApi('sendMessage', { chat_id: adminChat, text: `✅ So'rovnoma yuborildi: ${sent} / ${to.length}`, reply_markup: adminPanel });
 }
+// Before 21:00 Tashkent the next evening send is today, after it tomorrow.
+const dayWord = () => Number(new Date().toLocaleString('en-GB', { timeZone: 'Asia/Tashkent', hour: '2-digit', hour12: false })) < 21 ? 'Bugun' : 'Ertaga';
 // deno-lint-ignore no-explicit-any
 const bg = (job: Promise<unknown>) => { const rt = (globalThis as any).EdgeRuntime; if (rt && rt.waitUntil) rt.waitUntil(job); else return job; };
 
@@ -241,9 +243,20 @@ const bg = (job: Promise<unknown>) => { const rt = (globalThis as any).EdgeRunti
 async function handleUpdate(req: Request, upd: any) {
   if (req.headers.get('x-telegram-bot-api-secret-token') !== await webhookSecret()) return json({ ok: false }, 401);
   const cb = upd.callback_query;
-  if (cb && cb.from && typeof cb.data === 'string' && /^bc_(ok|no):\d+$/.test(cb.data)) {
+  if (cb && cb.from && typeof cb.data === 'string' && /^bc_(ok|no|at):\d+$/.test(cb.data)) {
     const [kind, idStr] = cb.data.split(':'); const id = Number(idStr);
     const chat = cb.message.chat.id, mid = cb.message.message_id;
+    if (kind === 'bc_at') {
+      const r = await rpc('iq_bc_schedule', { p_id: id, p_tg: cb.from.id });
+      await tgApi('answerCallbackQuery', { callback_query_id: cb.id, text: r < 0 ? 'Allaqachon yuborilgan yoki eskirgan.' : '🕘' });
+      if (r >= 0) {
+        const st = await rpc('iq_admin_stats', {});
+        await tgApi('editMessageText', { chat_id: chat, message_id: mid,
+          text: `🕘 Rejalashtirildi: ${dayWord().toLowerCase()} soat 21:00 da ${st.subs} obunachiga yuboriladi.\nShu oqshom avtomatik eslatma o'rniga sizning xabaringiz boradi.` + (r > 0 ? '\n♻️ Oldingi rejalashtirilgan xabar almashtirildi.' : ''),
+          reply_markup: { inline_keyboard: [[{ text: '🚀 Hozir yuborish', callback_data: `bc_ok:${id}` }, { text: '❌ Bekor qilish', callback_data: `bc_no:${id}` }]] } });
+      }
+      return json({ ok: true });
+    }
     if (kind === 'bc_no') {
       await rpc('iq_bc_cancel', { p_id: id, p_tg: cb.from.id });
       await tgApi('editMessageText', { chat_id: chat, message_id: mid, text: '❌ Bekor qilindi.' });
@@ -318,10 +331,11 @@ async function handleUpdate(req: Request, upd: any) {
     if (await rpc('iq_is_admin', { p_tg: msg.from.id })) {
       const on = txt.startsWith('/send');
       await rpc('iq_bc_await', { p_tg: msg.from.id, p_on: on });
+      const dropped = on ? 0 : await rpc('iq_bc_cancel_scheduled', { p_tg: msg.from.id });
       await tgApi('setMyCommands', { commands: ADMIN_CMDS, scope: { type: 'chat', chat_id: msg.chat.id } });
       await tgApi('sendMessage', { chat_id: msg.chat.id, text: on
-        ? '✍️ Obunachilarga yubormoqchi bo\'lgan xabarni yuboring: matn, rasm (izoh bilan) yoki video.\nXabar ostiga «🧠 IQ testni topshirish» tugmasi avtomatik qo\'shiladi.\nBekor qilish: /cancel'
-        : '❌ Bekor qilindi.', reply_markup: adminPanel });
+        ? '✍️ Obunachilarga yubormoqchi bo\'lgan xabarni yuboring: matn, rasm (izoh bilan) yoki video.\nXabar ostiga «🧠 IQ testni topshirish» tugmasi avtomatik qo\'shiladi.\nKeyin «hozir» yoki «21:00 da» yuborishni tanlaysiz.\nBekor qilish: /cancel'
+        : '❌ Bekor qilindi.' + (dropped ? '\n🕘 21:00 ga rejalashtirilgan xabar ham bekor qilindi.' : ''), reply_markup: adminPanel });
       return json({ ok: true });
     }
   }
@@ -331,8 +345,11 @@ async function handleUpdate(req: Request, upd: any) {
       const st = await rpc('iq_admin_stats', {});
       await tgApi('copyMessage', { chat_id: msg.chat.id, from_chat_id: msg.chat.id, message_id: msg.message_id, reply_markup: openButton('uz') });
       await tgApi('sendMessage', { chat_id: msg.chat.id,
-        text: `👆 Obunachilar xabarni shunday ko'radi.\nYuborilsinmi? Qabul qiluvchilar: ${st.subs} kishi.`,
-        reply_markup: { inline_keyboard: [[{ text: `✅ Yuborish (${st.subs})`, callback_data: `bc_ok:${id}` }, { text: '❌ Bekor qilish', callback_data: `bc_no:${id}` }]] } });
+        text: `👆 Obunachilar xabarni shunday ko'radi.\nQachon yuborilsin? Qabul qiluvchilar: ${st.subs} kishi.`,
+        reply_markup: { inline_keyboard: [
+          [{ text: `🚀 Hozir yuborish (${st.subs})`, callback_data: `bc_ok:${id}` }],
+          [{ text: `🕘 ${dayWord()} 21:00 da`, callback_data: `bc_at:${id}` }],
+          [{ text: '❌ Bekor qilish', callback_data: `bc_no:${id}` }]] } });
       return json({ ok: true });
     }
     if (txt) {
@@ -432,6 +449,20 @@ Deno.serve(async (req) => {
 
     if (action === 'daily') {
       if (!BOT_TOKEN) return json({ error: 'not_configured' }, 503);
+      const owner = await rpc('iq_bc_due', {});
+      if (owner && owner.items) {
+        await rpc('iq_daily_skip', {});   // tonight the owner's message replaces the auto reminder
+        const job = (async () => {
+          for (const it of owner.items) {
+            await runBroadcast(it.id, it.admin_tg, { chat_id: it.chat_id, message_id: it.message_id, to: owner.to }).catch(async (e) => {
+              console.error(e);
+              await rpc('iq_bc_finish', { p_id: it.id, p_status: 'done', p_total: owner.to.length, p_sent: 0, p_failed: owner.to.length }).catch(() => null);
+            });
+          }
+        })();
+        await bg(job);
+        return json({ owner: owner.items.length, to: owner.to.length });
+      }
       const due = await rpc('iq_daily_job', {});
       let sent = 0;
       for (const d of due) {
