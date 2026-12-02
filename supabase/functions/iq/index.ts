@@ -105,12 +105,52 @@ function adminText(st: any) {
     `To'liq: ${st.rank_full} · Tezkor: ${st.rank_quick} · ismi ko'rinadigan: ${st.named}`,
     top,
     '',
+    `💬 Fikrlar: ${st.feedback || 0}`,
     `🌐 Til: UZ ${st.lang_uz} · RU ${st.lang_ru}`,
     `🎂 Yosh: <16: ${ages['u16'] || 0} · 16-24: ${ages['16-24'] || 0} · 25-39: ${ages['25-39'] || 0} · 40+: ${ages['40+'] || 0}`
   ].join('\n');
 }
-const ADMIN_CMDS = [{ command: 'send', description: 'Obunachilarga xabar yuborish' }, { command: 'stats', description: 'Statistika' }, { command: 'cancel', description: 'Yuborishni bekor qilish' }, { command: 'stop', description: 'Eslatmalarni o\'chirish' }];
+const ADMIN_CMDS = [{ command: 'send', description: 'Obunachilarga xabar yuborish' }, { command: 'stats', description: 'Statistika' }, { command: 'survey', description: 'So\'rovnoma yuborish' }, { command: 'feedbacks', description: 'Foydalanuvchi fikrlari' }, { command: 'cancel', description: 'Yuborishni bekor qilish' }, { command: 'stop', description: 'Eslatmalarni o\'chirish' }];
 const adminKeyboard = { inline_keyboard: [[{ text: '🔄 Yangilash', callback_data: 'stats' }]] };
+// Persistent button panel for the admin. Each button sends its own text, mapped to a command below.
+const BTN = { stats: '📊 Statistika', send: '📨 Xabar yuborish', survey: '📝 So\'rovnoma', fb: '💬 Fikrlar', cancel: '❌ Bekor qilish', stop: '🔕 Stop' };
+const adminPanel = { keyboard: [[{ text: BTN.stats }, { text: BTN.send }], [{ text: BTN.survey }, { text: BTN.fb }], [{ text: BTN.cancel }, { text: BTN.stop }]], resize_keyboard: true, is_persistent: true };
+const BTN_CMD: Record<string, string> = { [BTN.stats]: '/stats', [BTN.send]: '/send', [BTN.survey]: '/survey', [BTN.fb]: '/feedbacks', [BTN.cancel]: '/cancel', [BTN.stop]: '/stop' };
+
+const CHOICES = ['matrix', 'series', 'verbal', 'memory', 'speed', 'other'] as const;
+const SURVEY = {
+  uz: {
+    q: '🤔 Fikringiz biz uchun muhim!\nBotda qaysi turdagi savollarni ko\'proq ko\'rishni xohlaysiz?',
+    opt: { matrix: '🧩 Matritsalar', series: '🔢 Sonlar qatori', verbal: '🔤 So\'z va mantiq', memory: '🧠 Xotira', speed: '⚡ Tezlik testlari', other: '✍️ Boshqa' },
+    voted: '✅ Ovozingiz qabul qilindi!\nXohlasangiz, qisqacha fikr yoki taklifingizni shu yerga yozib yuboring.',
+    other: '✍️ Qanday savollarni ko\'rishni xohlaysiz? Shu yerga yozib yuboring.',
+    ask: '✍️ Fikr yoki taklifingizni shu yerga yozib yuboring.',
+    thanks: '🙏 Fikringiz uchun rahmat! Uni albatta ko\'rib chiqamiz.'
+  },
+  ru: {
+    q: '🤔 Нам важно ваше мнение!\nКакие вопросы вы хотите чаще видеть в боте?',
+    opt: { matrix: '🧩 Матрицы', series: '🔢 Числовые ряды', verbal: '🔤 Слова и логика', memory: '🧠 Память', speed: '⚡ Тесты на скорость', other: '✍️ Другое' },
+    voted: '✅ Ваш голос учтён!\nЕсли хотите, напишите сюда короткий отзыв или предложение.',
+    other: '✍️ Какие вопросы вы хотели бы видеть? Напишите сюда.',
+    ask: '✍️ Напишите сюда ваш отзыв или предложение.',
+    thanks: '🙏 Спасибо за отзыв! Мы обязательно его рассмотрим.'
+  }
+};
+const surveyKeyboard = (lang: Lang) => ({ inline_keyboard: [
+  [{ text: SURVEY[lang].opt.matrix, callback_data: 'fb:matrix' }, { text: SURVEY[lang].opt.series, callback_data: 'fb:series' }],
+  [{ text: SURVEY[lang].opt.verbal, callback_data: 'fb:verbal' }, { text: SURVEY[lang].opt.memory, callback_data: 'fb:memory' }],
+  [{ text: SURVEY[lang].opt.speed, callback_data: 'fb:speed' }, { text: SURVEY[lang].opt.other, callback_data: 'fb:other' }]] });
+
+// deno-lint-ignore no-explicit-any
+function feedbackText(f: any) {
+  const v = f.votes || {};
+  const bars = CHOICES.map(c => `${SURVEY.uz.opt[c]}: ${v[c] || 0}`).join('\n');
+  const last = (f.last || []).map((m: { name: string; user: string; text: string; at: string }) => {
+    const when = new Date(m.at).toLocaleString('uz-UZ', { timeZone: 'Asia/Tashkent', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    return `• ${m.name || '—'}${m.user ? ' (@' + m.user + ')' : ''} · ${when}\n  ${m.text}`;
+  }).join('\n\n') || '—';
+  return `📝 So'rovnoma natijalari (${f.voters} kishi ovoz berdi)\n${bars}\n\n💬 Oxirgi fikrlar (jami ${f.messages}):\n\n${last}`;
+}
 
 const tr = (lang: Lang, k: keyof typeof T.uz, p: Record<string, string | number> = {}) =>
   Object.keys(p).reduce((s, x) => s.split('{' + x + '}').join(String(p[x])), T[lang][k]);
@@ -130,8 +170,9 @@ function sbHeaders(extra: Record<string, string> = {}) {
 }
 async function rpc(name: string, args: Record<string, unknown>) {
   const r = await fetch(`${SB_URL}/rest/v1/rpc/${name}`, { method: 'POST', headers: sbHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify(args) });
-  if (!r.ok) throw new Error(`${name} ${r.status} ${await r.text()}`);
-  return r.json();
+  const body = await r.text();
+  if (!r.ok) throw new Error(`${name} ${r.status} ${body}`);
+  return body ? JSON.parse(body) : null;   // functions that return nothing send an empty body
 }
 const board = (mode: string, player: string) => rpc('iq_board', { p_mode: mode, p_form: FORM_VERSION, p_player: player });
 
@@ -182,6 +223,20 @@ async function runBroadcast(id: number, adminChat: number, b: { chat_id: number;
   await tgApi('sendMessage', { chat_id: adminChat, text: `✅ Xabar yuborildi: ${sent} / ${b.to.length}` + (failed ? `\n⚠️ Yetib bormadi: ${failed} (botni bloklaganlar ro'yxatdan chiqarildi)` : '') });
 }
 
+async function runSurvey(adminChat: number, to: { player: string; tg_id: number; lang: string }[]) {
+  let sent = 0, failed = 0;
+  for (const r of to) {
+    const lang: Lang = r.lang === 'ru' ? 'ru' : 'uz';
+    const res = await tgApi('sendMessage', { chat_id: r.tg_id, text: SURVEY[lang].q, reply_markup: surveyKeyboard(lang) });
+    if (res.ok) sent++;
+    else { failed++; if (res.error_code === 403) await rpc('iq_notify_set', { p_player: r.player, p_tg: r.tg_id, p_lang: lang, p_on: false }).catch(() => null); }
+    await new Promise(x => setTimeout(x, res.error_code === 429 ? 2000 : 40));
+  }
+  await tgApi('sendMessage', { chat_id: adminChat, text: `✅ So'rovnoma yuborildi: ${sent} / ${to.length}`, reply_markup: adminPanel });
+}
+// deno-lint-ignore no-explicit-any
+const bg = (job: Promise<unknown>) => { const rt = (globalThis as any).EdgeRuntime; if (rt && rt.waitUntil) rt.waitUntil(job); else return job; };
+
 // deno-lint-ignore no-explicit-any
 async function handleUpdate(req: Request, upd: any) {
   if (req.headers.get('x-telegram-bot-api-secret-token') !== await webhookSecret()) return json({ ok: false }, 401);
@@ -209,6 +264,30 @@ async function handleUpdate(req: Request, upd: any) {
     if (rt && rt.waitUntil) rt.waitUntil(job); else await job;
     return json({ ok: true });
   }
+  if (cb && cb.from && typeof cb.data === 'string' && cb.data.startsWith('fb:')) {
+    const choice = cb.data.slice(3);
+    const lang: Lang = cb.from.language_code === 'ru' ? 'ru' : 'uz';
+    if ((CHOICES as readonly string[]).includes(choice)) {
+      await rpc('iq_fb_vote', { p_tg: cb.from.id, p_name: cleanName(cb.from), p_user: cb.from.username || null, p_lang: lang, p_choice: choice });
+      await tgApi('answerCallbackQuery', { callback_query_id: cb.id, text: '✅' });
+      await tgApi('editMessageReplyMarkup', { chat_id: cb.message.chat.id, message_id: cb.message.message_id, reply_markup: { inline_keyboard: [] } });
+      await tgApi('sendMessage', { chat_id: cb.message.chat.id, text: choice === 'other' ? SURVEY[lang].other : SURVEY[lang].voted });
+    }
+    return json({ ok: true });
+  }
+  if (cb && cb.from && (cb.data === 'sv_ok' || cb.data === 'sv_no')) {
+    if (!await rpc('iq_is_admin', { p_tg: cb.from.id })) { await tgApi('answerCallbackQuery', { callback_query_id: cb.id }); return json({ ok: true }); }
+    const chat = cb.message.chat.id, mid = cb.message.message_id;
+    await tgApi('answerCallbackQuery', { callback_query_id: cb.id });
+    if (cb.data === 'sv_no') { await tgApi('editMessageText', { chat_id: chat, message_id: mid, text: '❌ Bekor qilindi.' }); return json({ ok: true }); }
+    // Edit first: a second tap finds no button, so the survey can't go out twice.
+    const ed = await tgApi('editMessageText', { chat_id: chat, message_id: mid, text: '⏳ So\'rovnoma yuborilmoqda…' });
+    if (!ed.ok) return json({ ok: true });
+    const r = await fetch(`${SB_URL}/rest/v1/iq_notify?select=player,tg_id,lang`, { headers: sbHeaders() });
+    const to = r.ok ? await r.json() : [];
+    await bg(runSurvey(chat, to));
+    return json({ ok: true });
+  }
   if (cb && cb.data === 'stats' && cb.from) {
     if (!await rpc('iq_is_admin', { p_tg: cb.from.id })) { await tgApi('answerCallbackQuery', { callback_query_id: cb.id }); return json({ ok: true }); }
     const st = await rpc('iq_admin_stats', {});
@@ -218,7 +297,23 @@ async function handleUpdate(req: Request, upd: any) {
   }
   const msg = upd.message;
   const anyPriv = msg && msg.chat && msg.chat.type === 'private' && msg.from;
-  const txt = anyPriv && typeof msg.text === 'string' ? msg.text : '';
+  const rawTxt = anyPriv && typeof msg.text === 'string' ? msg.text : '';
+  const txt = BTN_CMD[rawTxt] || rawTxt;
+  if (anyPriv && txt !== rawTxt) msg.text = txt;   // panel button pressed
+  if (anyPriv && (txt.startsWith('/survey') || txt.startsWith('/feedbacks'))) {
+    if (await rpc('iq_is_admin', { p_tg: msg.from.id })) {
+      if (txt.startsWith('/survey')) {
+        const st = await rpc('iq_admin_stats', {});
+        await tgApi('sendMessage', { chat_id: msg.chat.id, text: SURVEY.uz.q, reply_markup: surveyKeyboard('uz') });
+        await tgApi('sendMessage', { chat_id: msg.chat.id, text: `👆 Obunachilar shu so'rovnomani o'z tilida oladi.\nYuborilsinmi? Qabul qiluvchilar: ${st.subs} kishi.`,
+          reply_markup: { inline_keyboard: [[{ text: `✅ Yuborish (${st.subs})`, callback_data: 'sv_ok' }, { text: '❌ Bekor qilish', callback_data: 'sv_no' }]] } });
+      } else {
+        const f = await rpc('iq_fb_summary', {});
+        await tgApi('sendMessage', { chat_id: msg.chat.id, text: feedbackText(f), reply_markup: adminPanel });
+      }
+      return json({ ok: true });
+    }
+  }
   if (anyPriv && (txt.startsWith('/send') || txt.startsWith('/cancel'))) {
     if (await rpc('iq_is_admin', { p_tg: msg.from.id })) {
       const on = txt.startsWith('/send');
@@ -226,7 +321,7 @@ async function handleUpdate(req: Request, upd: any) {
       await tgApi('setMyCommands', { commands: ADMIN_CMDS, scope: { type: 'chat', chat_id: msg.chat.id } });
       await tgApi('sendMessage', { chat_id: msg.chat.id, text: on
         ? '✍️ Obunachilarga yubormoqchi bo\'lgan xabarni yuboring: matn, rasm (izoh bilan) yoki video.\nXabar ostiga «🧠 IQ testni topshirish» tugmasi avtomatik qo\'shiladi.\nBekor qilish: /cancel'
-        : '❌ Bekor qilindi.' });
+        : '❌ Bekor qilindi.', reply_markup: adminPanel });
       return json({ ok: true });
     }
   }
@@ -240,6 +335,26 @@ async function handleUpdate(req: Request, upd: any) {
         reply_markup: { inline_keyboard: [[{ text: `✅ Yuborish (${st.subs})`, callback_data: `bc_ok:${id}` }, { text: '❌ Bekor qilish', callback_data: `bc_no:${id}` }]] } });
       return json({ ok: true });
     }
+    if (txt) {
+      const lang: Lang = msg.from.language_code === 'ru' ? 'ru' : 'uz';
+      const name = cleanName(msg.from), user = msg.from.username || null;
+      const saved = await rpc('iq_fb_text', { p_tg: msg.from.id, p_name: name, p_user: user, p_lang: lang, p_text: txt });
+      if (saved) {
+        await tgApi('sendMessage', { chat_id: msg.chat.id, text: SURVEY[lang].thanks, reply_markup: openButton(lang) });
+        // Forward to admins right away.
+        const ar = await fetch(`${SB_URL}/rest/v1/iq_admins?select=tg_id`, { headers: sbHeaders() });
+        for (const a of (ar.ok ? await ar.json() : [])) {
+          await tgApi('sendMessage', { chat_id: a.tg_id, text: `💬 Yangi fikr: ${name}${user ? ' (@' + user + ')' : ''}\n\n${txt.slice(0, 2000)}` });
+        }
+        return json({ ok: true });
+      }
+    }
+  }
+  if (anyPriv && txt.startsWith('/feedback')) {
+    const lang: Lang = msg.from.language_code === 'ru' ? 'ru' : 'uz';
+    await rpc('iq_fb_wait', { p_tg: msg.from.id });
+    await tgApi('sendMessage', { chat_id: msg.chat.id, text: SURVEY[lang].ask });
+    return json({ ok: true });
   }
   const isPriv = msg && msg.chat && msg.chat.type === 'private' && typeof msg.text === 'string' && msg.from;
   if (isPriv && msg.text.startsWith('/admin')) {
@@ -247,7 +362,7 @@ async function handleUpdate(req: Request, upd: any) {
     const ok = await rpc('iq_admin_claim', { p_tg: msg.from.id, p_code: code });
     if (ok) {
       await tgApi('setMyCommands', { commands: ADMIN_CMDS, scope: { type: 'chat', chat_id: msg.chat.id } });
-      await tgApi('sendMessage', { chat_id: msg.chat.id, text: '✅ Siz admin sifatida qo\'shildingiz. Statistika: /stats' });
+      await tgApi('sendMessage', { chat_id: msg.chat.id, text: '✅ Siz admin sifatida qo\'shildingiz.', reply_markup: adminPanel });
     } else {
       await tgApi('sendMessage', { chat_id: msg.chat.id, text: '❌ Kod noto\'g\'ri yoki eskirgan.' });
     }
@@ -257,7 +372,7 @@ async function handleUpdate(req: Request, upd: any) {
     if (await rpc('iq_is_admin', { p_tg: msg.from.id })) {
       const st = await rpc('iq_admin_stats', {});
       await tgApi('setMyCommands', { commands: ADMIN_CMDS, scope: { type: 'chat', chat_id: msg.chat.id } });
-      await tgApi('sendMessage', { chat_id: msg.chat.id, text: adminText(st), reply_markup: adminKeyboard });
+      await tgApi('sendMessage', { chat_id: msg.chat.id, text: adminText(st), reply_markup: adminPanel });
       return json({ ok: true });
     }
   }
@@ -266,7 +381,8 @@ async function handleUpdate(req: Request, upd: any) {
     await rpc('iq_notify_set', { p_player: await playerId(msg.from.id), p_tg: msg.from.id, p_lang: lang, p_on: false });
     await tgApi('sendMessage', { chat_id: msg.chat.id, text: lang === 'ru'
       ? '🔕 Сообщения отключены. Включить снова можно кнопкой 🔔 в приложении.'
-      : '🔕 Xabarlar o\'chirildi. Qayta yoqish uchun ilovadagi 🔔 tugmasini bosing.' });
+      : '🔕 Xabarlar o\'chirildi. Qayta yoqish uchun ilovadagi 🔔 tugmasini bosing.',
+      ...(await rpc('iq_is_admin', { p_tg: msg.from.id }) ? { reply_markup: adminPanel } : {}) });
     return json({ ok: true });
   }
   if (msg && msg.chat && msg.chat.type === 'private' && typeof msg.text === 'string' && msg.text.startsWith('/start')) {
@@ -275,6 +391,9 @@ async function handleUpdate(req: Request, upd: any) {
       ? 'Привет! 👋 Это IQ-тест: каждый раз новые вопросы, рейтинг и тренировка.\nНажмите кнопку ниже, чтобы начать.'
       : 'Salom! 👋 Bu IQ test: har safar yangi savollar, reyting va mashq rejimi.\nBoshlash uchun pastdagi tugmani bosing.';
     await tgApi('sendMessage', { chat_id: msg.chat.id, text: hello, reply_markup: { inline_keyboard: [[{ text: tr(lang, 'btnOpen'), web_app: { url: APP_URL } }]] } });
+    if (msg.from && await rpc('iq_is_admin', { p_tg: msg.from.id })) {
+      await tgApi('sendMessage', { chat_id: msg.chat.id, text: '🛠 Admin paneli 👇', reply_markup: adminPanel });
+    }
   }
   return json({ ok: true });
 }
