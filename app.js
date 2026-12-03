@@ -402,7 +402,7 @@
       ${extra.map(x => `<p class="note">${x}</p>`).join('')}
       ${S.ranked && R.me ? notifyBox(R.notify) : ''}
       <div class="actions">
-        <button class="btn primary" data-act="share" ${S.sharing ? 'disabled' : ''}>${S.sharing ? t('sharing') : t('share')}</button>
+        <button class="btn primary share-big" data-act="share" ${S.sharing ? 'disabled' : ''}><span class="sb-ic" aria-hidden="true">🤝</span><span>${S.sharing ? t('sharing') : t('share')}</span></button>
         <button class="btn tint-green" data-act="board">${t('board')}</button>
         <button class="btn tint-purple" data-act="review">${t('review')}</button>
         <button class="btn tint-orange" data-act="intro" data-m="${S.mode}">${t('again')}</button>
@@ -438,7 +438,7 @@
       ${extra.map(x => `<p class="note">${x}</p>`).join('')}
       ${S.ranked && R.me ? notifyBox(R.notify) : ''}
       <div class="actions">
-        <button class="btn primary" data-act="share" ${S.sharing ? 'disabled' : ''}>${S.sharing ? t('sharing') : t('share')}</button>
+        <button class="btn primary share-big" data-act="share" ${S.sharing ? 'disabled' : ''}><span class="sb-ic" aria-hidden="true">🤝</span><span>${S.sharing ? t('sharing') : t('share')}</span></button>
         <button class="btn tint-green" data-act="board">${t('board')}</button>
         <button class="btn tint-purple" data-act="review">${t('review')}</button>
         <button class="btn tint-orange" data-act="intro" data-m="geo">${t('again')}</button>

@@ -149,6 +149,11 @@ svg{overflow:visible}
 .note{font-size:13px;color:var(--muted);margin:12px 0 0}
 .actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:18px}
 .actions .btn.primary:first-child{grid-column:1/-1}
+.btn.share-big{display:flex;align-items:center;justify-content:center;gap:12px;min-height:68px;padding:14px 18px;font-size:17px;font-weight:700;line-height:1.3;text-align:left;border-radius:18px;animation:sbpulse 2.4s ease-in-out infinite}
+.btn.share-big .sb-ic{font-size:26px;flex:none}
+.btn.share-big:disabled{animation:none;opacity:.8}
+@keyframes sbpulse{0%,100%{box-shadow:0 4px 14px color-mix(in srgb,var(--blue) 30%,transparent)}50%{box-shadow:0 6px 24px color-mix(in srgb,var(--blue) 55%,transparent)}}
+@media (prefers-reduced-motion:reduce){.btn.share-big{animation:none}}
 /* review */
 .rv{border-radius:16px;border:1.5px solid var(--line);padding:12px;margin-bottom:12px}
 .rvh{display:flex;align-items:center;gap:8px;margin-bottom:6px}
@@ -267,8 +272,8 @@ svg{overflow:visible}
   <pattern id="hatch" patternUnits="userSpaceOnUse" width="6" height="6" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6"/></pattern>
 </defs></svg>
 <main id="app"></main>
-<script src="gen.js?v=7"></script>
-<script src="i18n.js?v=7"></script>
-<script src="app.js?v=7"></script>
+<script src="gen.js?v=8"></script>
+<script src="i18n.js?v=8"></script>
+<script src="app.js?v=8"></script>
 </body>
 </html>
