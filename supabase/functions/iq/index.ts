@@ -4,7 +4,8 @@
 import './gen.js';
 import { Image } from 'https://deno.land/x/imagescript@1.3.0/mod.ts';
 import { validateInitData, playerId, mulberry32, strip, score, cleanName, iqFrom, iqClass } from './core.ts';
-import { renderCard } from './card.ts';
+import { renderCard, renderGeoCard } from './card.ts';
+import { buildGeo, GEO_SECONDS } from './geo.ts';
 
 // deno-lint-ignore no-explicit-any
 const G = (globalThis as any).IQGen;
@@ -13,7 +14,8 @@ const SB_URL = Deno.env.get('SUPABASE_URL') ?? '';
 const SB_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
 const FORM_VERSION = 1;
 const GRACE_SEC = 90;
-const MODES = ['full', 'quick'];
+const MODES = ['full', 'quick', 'geo'];
+const GEO_GRACE = 15;   // seconds of network slack on the 150 s geography quiz
 const APP_URL = 'https://ismoiljonmominov8-stack.github.io/IQtest/';   // the Mini App page
 const BOT_LINK = 'https://t.me/IQvsAIbot';                             // short link people share
 const FN_URL = 'https://sralcnznpcgnqwdbxmeu.supabase.co/functions/v1/iq';
@@ -21,21 +23,27 @@ const FONT = 'https://cdn.jsdelivr.net/npm/dejavu-fonts-ttf@2.37.3/ttf/';
 
 const T = {
   uz: {
-    full: 'To\'liq test', quick: 'Tezkor test',
+    full: 'To\'liq test', quick: 'Tezkor test', geo: 'Geografiya',
+    geoLabel: 'Geografiya: davlatlar va poytaxtlar', geoTime: 'Vaqt: {t} · 15 savol',
+    g1: 'Endi boshlayapsiz', g2: 'Yaxshi bilasiz', g3: 'Geografiya bilimdoni', g4: 'Haqiqiy globus!',
+    geoCta: 'Sen nechta poytaxtni bilasan?', geoCaption: '🌍 Geografiyadan {r}/15 topdim!\nSen nechta poytaxtni bilasan? Tekshirib ko\'r 👇',
     label: 'Mening IQ balim', c1: 'O\'rtachadan past', c2: 'O\'rtacha', c3: 'O\'rtachadan yuqori', c4: 'Juda yuqori',
     pct: 'Odamlarning taxminan {p}% idan yuqori', rank: 'Reytingda: #{r} / {n}',
     cta: 'Sen meni ortda qoldira olasanmi? 😎', caption: 'Mening IQ balim: {iq} 🧠\nSen meni ortda qoldira olasanmi? 😎',
-    btnTest: '🧠 IQ testni topshirish', btnOpen: '🧠 Testni boshlash',
+    btnTest: '🧠 IQ testni topshirish', btnOpen: '🧠 Testni boshlash', btnGeo: '🌍 Geografiyani sinab ko\'rish',
     drop: '📉 {k} kishi sizni ortda qoldirdi: endi «{m}» reytingida #{r} / {n} o\'rindasiz.\nQayta topshirib, o\'rningizni qaytarib oling! 💪',
     up: '📈 Yangi rekord! «{m}» reytingida #{a} → #{b}. Shunday davom eting! 🔥',
     on: '🔔 Eslatmalar yoqildi! Kechqurun mashg\'ulot haqida eslatib turaman, kimdir sizni reytingda ortda qoldirsa, xabar beraman.\nO\'chirish: /stop'
   },
   ru: {
-    full: 'Полный тест', quick: 'Быстрый тест',
+    full: 'Полный тест', quick: 'Быстрый тест', geo: 'География',
+    geoLabel: 'География: страны и столицы', geoTime: 'Время: {t} · 15 вопросов',
+    g1: 'Только начинаете', g2: 'Хорошие знания', g3: 'Знаток географии', g4: 'Ходячий глобус!',
+    geoCta: 'А сколько столиц знаешь ты?', geoCaption: '🌍 Я ответил на {r}/15 по географии!\nА сколько столиц знаешь ты? Проверь себя 👇',
     label: 'Мой IQ', c1: 'Ниже среднего', c2: 'Средний', c3: 'Выше среднего', c4: 'Очень высокий',
     pct: 'Выше, чем примерно у {p}% людей', rank: 'Место в рейтинге: {r} из {n}',
     cta: 'Сможешь обойти меня? 😎', caption: 'Мой IQ: {iq} 🧠\nСможешь обойти меня? 😎',
-    btnTest: '🧠 Пройти IQ-тест', btnOpen: '🧠 Начать тест',
+    btnTest: '🧠 Пройти IQ-тест', btnOpen: '🧠 Начать тест', btnGeo: '🌍 Проверить знание географии',
     drop: '📉 Вас обогнали ({k}): теперь вы #{r} из {n} в рейтинге «{m}».\nПройдите тест снова и верните своё место! 💪',
     up: '📈 Новый рекорд! В рейтинге «{m}»: #{a} → #{b}. Так держать! 🔥',
     on: '🔔 Напоминания включены! Вечером напомню о тренировке, а если вас обгонят в рейтинге, сообщу.\nОтключить: /stop'
@@ -87,6 +95,8 @@ function adminText(st: any) {
   const ages = st.ages || {};
   const top = (st.top || []).map((t: { name: string; raw: number; sec: number }, i: number) =>
     `${['🥇', '🥈', '🥉'][i]} ${t.name}: ${t.raw}/32 · ${Math.floor(t.sec / 60)}:${String(t.sec % 60).padStart(2, '0')}`).join('\n') || '—';
+  const geoTop = (st.geo_top || []).map((t: { name: string; raw: number; sec: number }, i: number) =>
+    `${['🥇', '🥈', '🥉'][i]} ${t.name}: ${t.raw}/15 · ${Math.floor(t.sec / 60)}:${String(t.sec % 60).padStart(2, '0')}`).join('\n') || '—';
   return [
     `📊 IQ test statistikasi · ${now}`,
     '',
@@ -104,6 +114,11 @@ function adminText(st: any) {
     '🏆 Reyting',
     `To'liq: ${st.rank_full} · Tezkor: ${st.rank_quick} · ismi ko'rinadigan: ${st.named}`,
     top,
+    '',
+    '🌍 Geografiya',
+    `O'ynaganlar: ${st.geo_players || 0} · reytingda: ${st.geo_ranked || 0} · o'rtacha: ${st.geo_avg ?? '—'}/15`,
+    `Bugun: boshlangan ${st.geo_started_today || 0} · yakunlangan ${st.geo_finished_today || 0}`,
+    geoTop,
     '',
     `💬 Fikrlar: ${st.feedback || 0}`,
     `🌐 Til: UZ ${st.lang_uz} · RU ${st.lang_ru}`,
@@ -186,6 +201,26 @@ async function tgApi(method: string, payload: Record<string, unknown>): Promise<
 const openButton = (lang: Lang) => ({ inline_keyboard: [[{ text: tr(lang, 'btnTest'), web_app: { url: APP_URL } }]] });
 const sendTo = (chatId: number, text: string, lang: Lang) =>
   tgApi('sendMessage', { chat_id: chatId, text, reply_markup: openButton(lang), link_preview_options: { is_disabled: true } });
+
+// Uploads the card picture and asks Telegram to prepare a shareable message with it.
+async function prepareShare(userId: number, path: string, jpg: Uint8Array, caption: string, btn: string) {
+  const up = await fetch(`${SB_URL}/storage/v1/object/share/${path}`, {
+    method: 'POST', headers: sbHeaders({ 'Content-Type': 'image/jpeg', 'x-upsert': 'true', 'cache-control': '60' }), body: jpg
+  });
+  if (!up.ok) throw new Error('upload ' + up.status + ' ' + await up.text());
+  const url = `${SB_URL}/storage/v1/object/public/share/${path}?v=${Date.now()}`;
+  const prep = await tgApi('savePreparedInlineMessage', {
+    user_id: userId,
+    result: {
+      type: 'photo', id: crypto.randomUUID().slice(0, 32), photo_url: url, thumbnail_url: url,
+      photo_width: 900, photo_height: 1120, caption,
+      reply_markup: { inline_keyboard: [[{ text: btn, url: BOT_LINK }]] }
+    },
+    allow_user_chats: true, allow_group_chats: true, allow_channel_chats: true
+  });
+  if (!prep.ok) throw new Error('prepare ' + (prep.description || ''));
+  return { id: prep.result.id, image: url };
+}
 
 async function webhookSecret() {
   const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(BOT_TOKEN), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
@@ -484,9 +519,29 @@ Deno.serve(async (req) => {
     const lang: Lang = body.lang === 'ru' ? 'ru' : 'uz';
 
     if (action === 'board') return json(await board(mode, player));
+    if (action === 'start' && mode === 'geo' && !user) {
+      const items = buildGeo(mulberry32(crypto.getRandomValues(new Uint32Array(1))[0]));
+      return json({ guest: true, seconds: GEO_SECONDS, items });
+    }
 
     if (!BOT_TOKEN) return json({ error: 'not_configured' }, 503);
     if (!user) return json({ error: 'unauthorized' }, 401);
+
+    if (action === 'start' && mode === 'geo') {
+      // Don't repeat the countries of the player's previous geography session.
+      const pr = await fetch(`${SB_URL}/rest/v1/iq_attempts?select=items&player=eq.${player}&mode=eq.geo&items=not.is.null&order=issued_at.desc&limit=1`, { headers: sbHeaders() });
+      const prev = pr.ok ? await pr.json() : [];
+      const avoid = prev.length ? (prev[0].items as { c: number }[]).map(x => x.c) : [];
+      const seed = crypto.getRandomValues(new Uint32Array(1))[0];
+      const id = await rpc('iq_start', { p_player: player, p_mode: 'geo', p_seed: seed });
+      if (!id) return json({ error: 'rate_limited' }, 429);
+      const items = buildGeo(mulberry32(seed), avoid);
+      const up = await fetch(`${SB_URL}/rest/v1/iq_attempts?id=eq.${id}`, {
+        method: 'PATCH', headers: sbHeaders({ 'Content-Type': 'application/json', Prefer: 'return=minimal' }), body: JSON.stringify({ items })
+      });
+      if (!up.ok) throw new Error('geo items ' + up.status + ' ' + await up.text());
+      return json({ attempt: id, seconds: GEO_SECONDS, items: items.map(strip) });
+    }
 
     if (action === 'start') {
       const seed = crypto.getRandomValues(new Uint32Array(1))[0];
@@ -500,13 +555,20 @@ Deno.serve(async (req) => {
       const rows = await rpc('iq_take', { p_id: String(body.attempt || ''), p_player: player });
       if (!Array.isArray(rows) || !rows.length || rows[0].mode !== mode) return json({ error: 'attempt' }, 409);
       const { seed, duration_sec } = rows[0];
-      const items = G.buildTest(mode, mulberry32(Number(seed)));
+      // deno-lint-ignore no-explicit-any
+      let items: any[];
+      if (mode === 'geo') {
+        const ir = await fetch(`${SB_URL}/rest/v1/iq_attempts?select=items&id=eq.${encodeURIComponent(String(body.attempt))}`, { headers: sbHeaders() });
+        const got = ir.ok ? await ir.json() : [];
+        if (!got.length || !Array.isArray(got[0].items)) return json({ error: 'attempt' }, 409);
+        items = got[0].items;
+      } else items = G.buildTest(mode, mulberry32(Number(seed)));
       const sc = score(items, body.answers);
       if (!sc) return json({ error: 'bad_answers' }, 400);
 
       const age = ['u16', '16-24', '25-39', '40+'].includes(body.age) ? body.age : '16-24';
       const show = body.show === true && age !== 'u16';
-      const inTime = duration_sec <= G.MINUTES[mode] * 60 + GRACE_SEC;
+      const inTime = mode === 'geo' ? duration_sec <= GEO_SECONDS + GEO_GRACE : duration_sec <= G.MINUTES[mode] * 60 + GRACE_SEC;
       // deno-lint-ignore no-explicit-any
       let rec: any = { counted: false, improved: false };
       if (inTime) {
@@ -547,12 +609,24 @@ Deno.serve(async (req) => {
 
     if (action === 'share') {
       // Card shows the IQ of the player's own finished attempt; never a number sent by the phone.
-      const r = await fetch(`${SB_URL}/rest/v1/iq_attempts?select=raw,mode&id=eq.${encodeURIComponent(String(body.attempt || ''))}&player=eq.${player}&finished_at=not.is.null`,
+      const r = await fetch(`${SB_URL}/rest/v1/iq_attempts?select=raw,mode,issued_at,finished_at&id=eq.${encodeURIComponent(String(body.attempt || ''))}&player=eq.${player}&finished_at=not.is.null`,
         { headers: sbHeaders() });
       const rows = r.ok ? await r.json() : [];
       if (!rows.length || rows[0].raw === null || rows[0].mode !== mode) return json({ error: 'attempt' }, 404);
       const raw = rows[0].raw;
       const bd = await board(mode, player);
+      const isBestRow = bd.me && bd.me.raw === raw;
+      if (mode === 'geo') {
+        const sec = Math.max(0, Math.round((Date.parse(rows[0].finished_at) - Date.parse(rows[0].issued_at)) / 1000));
+        const jpgG = await renderGeoCard(Image, {
+          score: raw, total: 15, label: tr(lang, 'geoLabel'),
+          cls: tr(lang, (raw >= 14 ? 'g4' : raw >= 10 ? 'g3' : raw >= 6 ? 'g2' : 'g1') as 'g1'),
+          timeLine: tr(lang, 'geoTime', { t: `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}` }),
+          rankLine: isBestRow ? tr(lang, 'rank', { r: bd.me.rank, n: bd.total }) : undefined,
+          cta: tr(lang, 'geoCta'), link: BOT_LINK
+        }, await fonts());
+        return json(await prepareShare(user.id, `${player}-geo.jpg`, jpgG, tr(lang, 'geoCaption', { r: raw }), tr(lang, 'btnGeo')));
+      }
       const s = iqFrom(raw, mode, bd.hist);
       const isBest = bd.me && bd.me.raw === raw;
       const jpg = await renderCard(Image, {
@@ -561,24 +635,7 @@ Deno.serve(async (req) => {
         rankLine: isBest ? tr(lang, 'rank', { r: bd.me.rank, n: bd.total }) : undefined,
         cta: tr(lang, 'cta'), link: BOT_LINK
       }, await fonts());
-      const path = `${player}-${mode}.jpg`;
-      const up = await fetch(`${SB_URL}/storage/v1/object/share/${path}`, {
-        method: 'POST', headers: sbHeaders({ 'Content-Type': 'image/jpeg', 'x-upsert': 'true', 'cache-control': '60' }), body: jpg
-      });
-      if (!up.ok) throw new Error('upload ' + up.status + ' ' + await up.text());
-      const url = `${SB_URL}/storage/v1/object/public/share/${path}?v=${Date.now()}`;
-      const prep = await tgApi('savePreparedInlineMessage', {
-        user_id: user.id,
-        result: {
-          type: 'photo', id: crypto.randomUUID().slice(0, 32), photo_url: url, thumbnail_url: url,
-          photo_width: 900, photo_height: 1120,
-          caption: tr(lang, 'caption', { iq: s.iq }),
-          reply_markup: { inline_keyboard: [[{ text: tr(lang, 'btnTest'), url: BOT_LINK }]] }
-        },
-        allow_user_chats: true, allow_group_chats: true, allow_channel_chats: true
-      });
-      if (!prep.ok) return json({ error: 'prepare', detail: prep.description || null, image: url }, 502);
-      return json({ id: prep.result.id, image: url });
+      return json(await prepareShare(user.id, `${player}-${mode}.jpg`, jpg, tr(lang, 'caption', { iq: s.iq }), tr(lang, 'btnTest')));
     }
 
     return json({ error: 'bad_action' }, 400);

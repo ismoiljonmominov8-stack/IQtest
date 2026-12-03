@@ -36,6 +36,9 @@
   const realTg = !!(window.TelegramWebviewProxy || window.external && 'notify' in window.external || window.parent !== window);
   const initData = (realTg && tg && tg.initData) || '';
 
+  const isGeo = it => it && typeof it.type === 'string' && it.type.indexOf('geo') === 0;
+  const geoClass = r => r >= 14 ? 'gc4' : r >= 10 ? 'gc3' : r >= 6 ? 'gc2' : 'gc1';
+  const GEO_SEC = 150;
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   function t(k, p) {
     let s = (L[S.lang] && L[S.lang][k]) || L.uz[k] || k;
@@ -116,6 +119,7 @@
     return '';
   }
   function optionInner(it, o) {
+    if (isGeo(it)) return `<span class="optgeo">${esc(o[S.lang] || o.uz)}</span>`;
     switch (it.type) {
       case 'matrix': return cellOnly(o);
       case 'series': case 'algebra': return `<span class="optnum">${o}</span>`;
@@ -126,6 +130,7 @@
     return '';
   }
   function promptText(it) {
+    if (isGeo(it)) return esc(it.data.q[S.lang] || it.data.q.uz);
     if (it.type === 'algebra') return t('p_algebra', { s: it.data.ask });
     if (it.type === 'memory') return S.revealed ? t(it.data.reverse ? 'p_memRev' : 'p_mem') : t('p_memShow');
     return t('p_' + it.type);
@@ -133,7 +138,7 @@
   function optionsHTML(it, chosen, mode) {
     // mode: 'pick' | 'feedback' | 'review'
     if (it.type === 'memory' && !S.revealed && mode === 'pick') return '';
-    const cols = it.options.length === 6 ? 'c3' : (it.type === 'memory' || it.type === 'series' || it.type === 'algebra') ? 'c2' : 'c4';
+    const cols = isGeo(it) ? 'c1' : it.options.length === 6 ? 'c3' : (it.type === 'memory' || it.type === 'series' || it.type === 'algebra') ? 'c2' : 'c4';
     return `<div class="opts ${cols} t-${it.type}">${it.options.map((o, i) => {
       let st = '';
       if (mode === 'pick' && chosen === i) st = ' sel';
@@ -143,6 +148,7 @@
   }
   function explainText(it) {
     const e = it.explain;
+    if (isGeo(it)) return e ? (e[S.lang] || e.uz) : '';
     switch (it.type) {
       case 'matrix': return e.rules.map(([a, r]) => `${t('a_' + a)}: ${t('r_' + r)}`).join('; ') + '.';
       case 'series': return t('s_' + e.fam, e.params);
@@ -265,6 +271,7 @@
     full: '<svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 8h8M8 12h8M8 16h5"/><path d="m14.5 16 1.5 1.5 3-3"/></svg>',
     quick: '<svg viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>',
     board: '<svg viewBox="0 0 24 24"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0zM7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4"/></svg>',
+    geo: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.6 4 5.6 4 9s-1.4 6.4-4 9c-2.6-2.6-4-5.6-4-9s1.4-6.4 4-9z"/></svg>',
     go: '<svg viewBox="0 0 24 24" class="chev"><path d="m9 6 6 6-6 6"/></svg>'
   };
   const navCard = (cls, act, extra, icon, title, meta) =>
@@ -280,6 +287,7 @@
         ${navCard('c-quick', 'intro', 'data-m="quick"', 'quick', t('quick'), t('quickShort'))}
         ${navCard('c-board', 'board', '', 'board', t('board'), t('boardShort'))}
       </div>
+      ${navCard('c-geo', 'intro', 'data-m="geo"', 'geo', t('geo'), t('geoShort'))}
       <h2 class="sec">${t('practice')}</h2>
       <p class="muted small">${t('practiceMeta')}</p>
       <div class="tiles">${G.TYPES.map(ty => `<button class="tile t-${ty}" data-act="practice" data-t="${ty}"><span class="tic">${typeIcon(ty)}</span><span>${t('t_' + ty)}</span></button>`).join('')}</div>
@@ -287,12 +295,14 @@
   }
 
   function renderIntro() {
-    const n = G.FORMS[S.mode].split(' ').length;
+    const geo = S.mode === 'geo';
+    const n = geo ? 15 : G.FORMS[S.mode].split(' ').length;
+    const rk = geo ? 'geoRules' : 'rules';
     app.innerHTML = `
       ${top(t(S.mode))}
       <p class="meta-big">${t(S.mode + 'Meta')}</p>
       <h2 class="sec">${t('before')}</h2>
-      <ol class="rules"><li>${t('rules1')}</li><li>${t('rules2')}</li><li>${t('rules3')}</li></ol>
+      <ol class="rules"><li>${t(rk + '1')}</li><li>${t(rk + '2')}</li><li>${t(rk + '3')}</li></ol>
       <h2 class="sec">${t('age')}</h2>
       <div class="chips">${['u16', '16-24', '25-39', '40+'].map(a => `<button class="chip ${S.age === a ? 'on' : ''}" data-act="age" data-a="${a}">${a === 'u16' ? t('ageU16') : a}</button>`).join('')}</div>
       <p class="muted small">${t('ageNote')}</p>
@@ -308,7 +318,7 @@
     const showFeedback = practice && chosen !== null;
     const head = practice
       ? `<span class="pill">${t('t_' + S.ptype)}</span>`
-      : `<span class="timer ${S.deadline - Date.now() < 60000 ? 'warn' : ''}" id="timer">${fmtTime(S.deadline - Date.now())}</span>`;
+      : `<span class="timer ${S.deadline - Date.now() < (S.mode === 'geo' ? 30000 : 60000) ? 'warn' : ''}" id="timer">${fmtTime(S.deadline - Date.now())}</span>`;
     let nav;
     if (practice) {
       nav = showFeedback ? `<button class="btn primary wide" data-act="next">${S.idx === n - 1 ? t('finish') : t('next')}</button>` : '';
@@ -333,7 +343,7 @@
   function tickTimer() {
     const left = S.deadline - Date.now();
     const el = document.getElementById('timer');
-    if (el) { el.textContent = fmtTime(left); el.classList.toggle('warn', left < 60000); }
+    if (el) { el.textContent = fmtTime(left); el.classList.toggle('warn', left < (S.mode === 'geo' ? 30000 : 60000)); }
     if (left <= 0) finish();
   }
 
@@ -360,6 +370,7 @@
       app.innerHTML = `${top(t(S.mode))}<div class="loading">${t('calculating')}</div>`;
       return;
     }
+    if (S.mode === 'geo') { renderGeoResult(R); return; }
     const sc = R.score;
     const breakdown = Object.keys(R.byType).map(ty => {
       const b = R.byType[ty];
@@ -399,6 +410,42 @@
       </div>`;
   }
 
+  function renderGeoResult(R) {
+    const breakdown = ['geo1', 'geo2', 'geo3'].filter(k => R.byType[k]).map(k => {
+      const b = R.byType[k];
+      return `<div class="brow"><span class="bname">${t('t_' + k)}</span><span class="bbar"><i style="width:${(b.c / b.t * 100).toFixed(0)}%"></i></span><span class="bval">${b.c}/${b.t}</span></div>`;
+    }).join('');
+    const extra = [];
+    let rankNote = '';
+    if (!S.ranked) extra.push(S.startNote === 'rate_limited' ? t('rateLimited') : t('notRanked'));
+    else if (!R.inTime) extra.push(t('timeout'));
+    else if (R.improved && R.me) rankNote = t('improved', { r: R.me.rank });
+    else if (R.counted && R.me) rankNote = t('geoNotImproved', { r: R.me.raw });
+    else if (!R.counted && R.nextAt) rankNote = t('notCountedYet', { t: fmtWhen(R.nextAt) });
+    if (S.age === 'u16') extra.push(t('u16'));
+    app.innerHTML = `
+      ${top(t('geo'))}
+      <div class="score-big geo"><span class="lbl2">${t('geoYour')}</span><span class="iq">${R.raw}<small>/${R.total}</small></span><span class="cls">${t(geoClass(R.raw))}</span></div>
+      <div class="geodots">${S.items.map((it, i) => `<i class="${S.answers[i] === it.answer ? 'ok' : ''}"></i>`).join('')}</div>
+      <ul class="facts">
+        ${R.me ? `<li class="rankli">${t('rankLine', { r: R.me.rank, n: R.boardTotal })}${rankNote ? `<small>${rankNote}</small>` : ''}</li>` : ''}
+        <li>${t('correct', { c: R.raw, t: R.total })}</li>
+        <li>${t('time', { m: fmtTime(R.duration * 1000) })}</li>
+      </ul>
+      <h2 class="sec">${t('bySection')}</h2>
+      <div class="breakdown">${breakdown}</div>
+      <p class="note">${t('geoNote')}</p>
+      ${extra.map(x => `<p class="note">${x}</p>`).join('')}
+      ${S.ranked && R.me ? notifyBox(R.notify) : ''}
+      <div class="actions">
+        <button class="btn primary" data-act="share" ${S.sharing ? 'disabled' : ''}>${S.sharing ? t('sharing') : t('share')}</button>
+        <button class="btn tint-green" data-act="board">${t('board')}</button>
+        <button class="btn tint-purple" data-act="review">${t('review')}</button>
+        <button class="btn tint-orange" data-act="intro" data-m="geo">${t('again')}</button>
+        <button class="btn" data-act="menu">${t('menu')}</button>
+      </div>`;
+  }
+
   function fmtWhen(iso) {
     const d = new Date(iso), now = new Date();
     const time = d.toLocaleTimeString(S.lang === 'ru' ? 'ru-RU' : 'uz-UZ', { hour: '2-digit', minute: '2-digit' });
@@ -431,20 +478,20 @@
 
   function renderBoard() {
     const B = S.board, mode = S.boardMode;
-    const tabs = `<div class="tabs">${['full', 'quick'].map(m => `<button class="${m === mode ? 'on' : ''}" data-act="boardmode" data-m="${m}">${t(m)}</button>`).join('')}</div>`;
+    const tabs = `<div class="tabs">${['full', 'quick', 'geo'].map(m => `<button class="${m === mode ? 'on' : ''}" data-act="boardmode" data-m="${m}">${t(m)}</button>`).join('')}</div>`;
     let body;
     if (!B && S.boardErr) body = `<div class="loading">${t('boardOffline')}</div>`;
     else if (!B) body = `<div class="loading">…</div>`;
     else {
       const rows = B.top.map(r => {
-        const sc = computeIQ(r.raw, mode, B.hist);
+        const val = mode === 'geo' ? r.raw + '/15' : computeIQ(r.raw, mode, B.hist).iq;
         const name = r.me ? (r.name ? esc(r.name) + ' · ' + t('you') : t('hiddenYou')) : (r.name ? esc(r.name) : t('hiddenPlayer'));
         const medal = r.rank <= 3 ? ` m${r.rank}` : '';
-        return `<li class="lrow${r.me ? ' me' : ''}"><span class="place${medal}">${r.rank}</span><span class="lname">${name}</span><span class="liq">${sc.iq}</span><span class="ltime">${fmtTime(r.sec * 1000)}</span></li>`;
+        return `<li class="lrow${r.me ? ' me' : ''}"><span class="place${medal}">${r.rank}</span><span class="lname">${name}</span><span class="liq">${val}</span><span class="ltime">${fmtTime(r.sec * 1000)}</span></li>`;
       }).join('');
       const meIn = B.top.some(r => r.me);
-      const meRow = B.me && !meIn ? `<li class="lgap">⋯</li><li class="lrow me"><span class="place">${B.me.rank}</span><span class="lname">${B.me.show ? t('you') : t('hiddenYou')}</span><span class="liq">${computeIQ(B.me.raw, mode, B.hist).iq}</span><span class="ltime">${fmtTime(B.me.sec * 1000)}</span></li>` : '';
-      const head = `<li class="lrow lhead"><span>${t('colPlace')}</span><span>${t('colName')}</span><span>${t('colIQ')}</span><span>${t('colTime')}</span></li>`;
+      const meRow = B.me && !meIn ? `<li class="lgap">⋯</li><li class="lrow me"><span class="place">${B.me.rank}</span><span class="lname">${B.me.show ? t('you') : t('hiddenYou')}</span><span class="liq">${mode === 'geo' ? B.me.raw + '/15' : computeIQ(B.me.raw, mode, B.hist).iq}</span><span class="ltime">${fmtTime(B.me.sec * 1000)}</span></li>` : '';
+      const head = `<li class="lrow lhead"><span>${t('colPlace')}</span><span>${t('colName')}</span><span>${t(mode === 'geo' ? 'colScore' : 'colIQ')}</span><span>${t('colTime')}</span></li>`;
       const toggle = initData && B.me && !B.minor
         ? `<label class="check"><input type="checkbox" data-act="visibility" ${B.me.show ? 'checked' : ''}><span>${t('showName')}<small>${t('showNameNote')}</small></span></label>`
         : '';
@@ -453,7 +500,7 @@
         ${B.top.length ? `<ol class="ltable">${head}${rows}${meRow}</ol>` : `<div class="loading">${t('emptyBoard')}</div>`}
         ${status}${B.minor ? `<p class="note">${t('minorNote')}</p>` : ''}${toggle}
         ${initData && B.me ? notifyBox(B.notify) : ''}
-        <p class="note">${B.total >= CONFIG.MIN_NORM_N ? t('calibrated', { n: B.total }) : t('provisional', { n: B.total, m: CONFIG.MIN_NORM_N })}</p>`;
+        <p class="note">${mode === 'geo' ? t('geoNote') : B.total >= CONFIG.MIN_NORM_N ? t('calibrated', { n: B.total }) : t('provisional', { n: B.total, m: CONFIG.MIN_NORM_N })}</p>`;
     }
     app.innerHTML = `${top(t('board'))}${tabs}${body}
       <div class="actions"><button class="btn primary" data-act="intro" data-m="${mode}">${t(mode)}</button><button class="btn" data-act="menu">${t('menu')}</button></div>`;
@@ -501,7 +548,19 @@
     app.innerHTML = `<div class="loading">${t('loadingTest')}</div>`;
     S.ranked = false; S.attempt = null; S.startNote = null;
     let items = null;
-    if (initData) {
+    if (S.mode === 'geo') {
+      // Questions always come from the server; without Telegram login they are unranked practice.
+      try {
+        const r = await api('start', { mode: 'geo' });
+        items = r.items;
+        if (!r.guest) { S.attempt = r.attempt; S.ranked = true; }
+      } catch (e) {
+        S.startNote = e.code || 'network';
+        app.innerHTML = `${top(t('geo'))}<div class="loading">${t(S.startNote === 'rate_limited' ? 'rateLimited' : 'serverErr')}</div>
+          <div class="actions"><button class="btn primary" data-act="start">${t('retry')}</button><button class="btn" data-act="menu">${t('menu')}</button></div>`;
+        return;
+      }
+    } else if (initData) {
       try {
         const r = await api('start', { mode: S.mode });
         items = r.items; S.attempt = r.attempt; S.ranked = true;
@@ -510,7 +569,7 @@
     if (!items) items = G.buildTest(S.mode);   // outside Telegram or server down: local, unranked
     S.items = items;
     S.answers = S.items.map(() => null);
-    S.idx = 0; S.start = Date.now(); S.deadline = S.start + G.MINUTES[S.mode] * 60000;
+    S.idx = 0; S.start = Date.now(); S.deadline = S.start + (S.mode === 'geo' ? GEO_SEC * 1000 : G.MINUTES[S.mode] * 60000);
     clearInterval(S.timer); S.timer = setInterval(tickTimer, 1000);
     if (tg && tg.enableClosingConfirmation) tg.enableClosingConfirmation();
     go('test');
@@ -559,6 +618,7 @@
 
   async function scoreLocal() {
     Object.assign(S.result, localScore());
+    if (S.mode === 'geo') { S.result.score = { geo: true }; if (S.screen === 'result') render(); return; }
     let hist = null;
     try { hist = (await api('board', { mode: S.mode })).hist; } catch (e) { S.result.offline = true; }
     S.result.score = computeIQ(S.result.raw, S.mode, hist);
@@ -575,7 +635,7 @@
         inTime: r.inTime, counted: r.counted, improved: r.improved, nextAt: r.next_at,
         me: r.board.me, boardTotal: r.board.total, hist: r.board.hist, notify: !!r.board.notify
       });
-      S.result.score = computeIQ(r.raw, S.mode, r.board.hist);
+      S.result.score = S.mode === 'geo' ? { geo: true } : computeIQ(r.raw, S.mode, r.board.hist);
       S.board = r.board; S.boardMode = S.mode; S.boardAt = new Date();
     } catch (e) {
       S.result.error = true;
@@ -585,15 +645,15 @@
 
   // Best: a picture card prepared by the bot (Telegram 8.0+). Otherwise a short text + bot link.
   async function share() {
-    const text = t('shareText', { iq: S.result.score.iq });
+    const text = S.mode === 'geo' ? t('shareTextGeo', { r: S.result.raw }) : t('shareText', { iq: S.result.score.iq });
     if (tg && tg.shareMessage && tg.isVersionAtLeast && tg.isVersionAtLeast('8.0') && S.ranked && S.attempt) {
-      S.sharing = true; renderResult();
+      S.sharing = true; render();
       try {
         const r = await api('share', { mode: S.mode, attempt: S.attempt, lang: S.lang });
-        S.sharing = false; renderResult();
+        S.sharing = false; render();
         tg.shareMessage(r.id);
         return;
-      } catch (e) { S.sharing = false; renderResult(); }
+      } catch (e) { S.sharing = false; render(); }
     }
     const link = 'https://t.me/share/url?url=' + encodeURIComponent(CONFIG.APP_LINK) + '&text=' + encodeURIComponent(text);
     if (tg && tg.openTelegramLink) tg.openTelegramLink(link);
