@@ -2,7 +2,7 @@
 // Row: [iso code, tier 1-3, region, uz name, ru name, look-alike group?]
 // Tier = how well known the flag is, not the country. Hard questions use look-alike flags as wrong answers.
 // Left out on purpose: Afghanistan (two flags in use), Israel, Palestine, Kosovo, Taiwan, Western Sahara,
-// and Chad (same flag as Romania).
+// and Chad (same flag as Romania). Monaco stays, but never next to Indonesia (identical red-white flags).
 import { FILES } from './flagfiles.ts';
 
 type Row = [string, number, string, string, string, string?];
@@ -95,7 +95,7 @@ const ROWS: Row[] = [
   ['sk', 3, 'eu', 'Slovakiya', 'Словакия', 'slav'],
   ['si', 3, 'eu', 'Sloveniya', 'Словения', 'slav'],
   ['lu', 3, 'eu', 'Lyuksemburg', 'Люксембург', 'nl'],
-  ['mc', 3, 'eu', 'Monako', 'Монако', 'idmc'],
+  ['mc', 3, 'eu', 'Monako', 'Монако'],   // same flag as Indonesia: kept out of the look-alike group on purpose
   ['al', 3, 'eu', 'Albaniya', 'Албания'],
   ['mk', 3, 'eu', 'Shimoliy Makedoniya', 'Северная Македония'],
   ['ba', 3, 'eu', 'Bosniya va Gertsegovina', 'Босния и Герцеговина'],
