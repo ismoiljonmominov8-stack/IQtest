@@ -6,6 +6,9 @@ import { Image } from 'https://deno.land/x/imagescript@1.3.0/mod.ts';
 import { validateInitData, playerId, mulberry32, strip, score, cleanName, iqFrom, iqClass } from './core.ts';
 import { renderCard, renderGeoCard } from './card.ts';
 import { buildGeo, GEO_SECONDS } from './geo.ts';
+import { buildFlags } from './flags.ts';
+// Knowledge quizzes: questions are stored with the attempt instead of re-generated from the seed.
+const QUIZ: Record<string, (rng: () => number, avoid?: number[]) => { c: number }[]> = { geo: buildGeo, flag: buildFlags };
 
 // deno-lint-ignore no-explicit-any
 const G = (globalThis as any).IQGen;
@@ -14,7 +17,7 @@ const SB_URL = Deno.env.get('SUPABASE_URL') ?? '';
 const SB_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
 const FORM_VERSION = 1;
 const GRACE_SEC = 90;
-const MODES = ['full', 'quick', 'geo'];
+const MODES = ['full', 'quick', 'geo', 'flag'];
 const GEO_GRACE = 15;   // seconds of network slack on the 150 s geography quiz
 const APP_URL = 'https://ismoiljonmominov8-stack.github.io/IQtest/';   // the Mini App page
 const BOT_LINK = 'https://t.me/IQvsAIbot';                             // short link people share
@@ -23,7 +26,9 @@ const FONT = 'https://cdn.jsdelivr.net/npm/dejavu-fonts-ttf@2.37.3/ttf/';
 
 const T = {
   uz: {
-    full: 'To\'liq test', quick: 'Tezkor test', geo: 'Geografiya',
+    full: 'To\'liq test', quick: 'Tezkor test', geo: 'Poytaxtlar', flag: 'Bayroqlar',
+    flagLabel: 'Geografiya: davlat bayroqlari', flagCta: 'Sen nechta bayroqni taniysan?',
+    flagCaption: '🚩 Bayroqlardan {r}/15 topdim!\nSen nechta bayroqni taniysan? Tekshirib ko\'r 👇', btnFlag: '🚩 Bayroqlarni sinab ko\'rish',
     geoLabel: 'Geografiya: davlatlar va poytaxtlar', geoTime: 'Vaqt: {t} · 15 savol',
     g1: 'Endi boshlayapsiz', g2: 'Yaxshi bilasiz', g3: 'Geografiya bilimdoni', g4: 'Haqiqiy globus!',
     geoCta: 'Sen nechta poytaxtni bilasan?', geoCaption: '🌍 Geografiyadan {r}/15 topdim!\nSen nechta poytaxtni bilasan? Tekshirib ko\'r 👇',
@@ -36,7 +41,9 @@ const T = {
     on: '🔔 Eslatmalar yoqildi! Kechqurun mashg\'ulot haqida eslatib turaman, kimdir sizni reytingda ortda qoldirsa, xabar beraman.\nO\'chirish: /stop'
   },
   ru: {
-    full: 'Полный тест', quick: 'Быстрый тест', geo: 'География',
+    full: 'Полный тест', quick: 'Быстрый тест', geo: 'Столицы', flag: 'Флаги',
+    flagLabel: 'География: флаги стран', flagCta: 'А сколько флагов узнаешь ты?',
+    flagCaption: '🚩 Я узнал {r}/15 флагов!\nА сколько флагов узнаешь ты? Проверь себя 👇', btnFlag: '🚩 Проверить знание флагов',
     geoLabel: 'География: страны и столицы', geoTime: 'Время: {t} · 15 вопросов',
     g1: 'Только начинаете', g2: 'Хорошие знания', g3: 'Знаток географии', g4: 'Ходячий глобус!',
     geoCta: 'А сколько столиц знаешь ты?', geoCaption: '🌍 Я ответил на {r}/15 по географии!\nА сколько столиц знаешь ты? Проверь себя 👇',
@@ -95,8 +102,15 @@ function adminText(st: any) {
   const ages = st.ages || {};
   const top = (st.top || []).map((t: { name: string; raw: number; sec: number }, i: number) =>
     `${['🥇', '🥈', '🥉'][i]} ${t.name}: ${t.raw}/32 · ${Math.floor(t.sec / 60)}:${String(t.sec % 60).padStart(2, '0')}`).join('\n') || '—';
-  const geoTop = (st.geo_top || []).map((t: { name: string; raw: number; sec: number }, i: number) =>
-    `${['🥇', '🥈', '🥉'][i]} ${t.name}: ${t.raw}/15 · ${Math.floor(t.sec / 60)}:${String(t.sec % 60).padStart(2, '0')}`).join('\n') || '—';
+  // deno-lint-ignore no-explicit-any
+  const quizBlock = (title: string, q: any = {}) => [
+    title,
+    `O'ynaganlar: ${q.players || 0} · reytingda: ${q.ranked || 0} · o'rtacha: ${q.avg ?? '—'}/15`,
+    `Bugun: boshlangan ${q.started_today || 0} · yakunlangan ${q.finished_today || 0}`,
+    (q.top || []).map((t: { name: string; raw: number; sec: number }, i: number) =>
+      `${['🥇', '🥈', '🥉'][i]} ${t.name}: ${t.raw}/15 · ${Math.floor(t.sec / 60)}:${String(t.sec % 60).padStart(2, '0')}`).join('\n') || '—',
+    ''
+  ].join('\n');
   return [
     `📊 IQ test statistikasi · ${now}`,
     '',
@@ -115,11 +129,8 @@ function adminText(st: any) {
     `To'liq: ${st.rank_full} · Tezkor: ${st.rank_quick} · ismi ko'rinadigan: ${st.named}`,
     top,
     '',
-    '🌍 Geografiya',
-    `O'ynaganlar: ${st.geo_players || 0} · reytingda: ${st.geo_ranked || 0} · o'rtacha: ${st.geo_avg ?? '—'}/15`,
-    `Bugun: boshlangan ${st.geo_started_today || 0} · yakunlangan ${st.geo_finished_today || 0}`,
-    geoTop,
-    '',
+    quizBlock('🌍 Poytaxtlar', (st.quiz || {}).geo),
+    quizBlock('🚩 Bayroqlar', (st.quiz || {}).flag),
     `💬 Fikrlar: ${st.feedback || 0}`,
     `🌐 Til: UZ ${st.lang_uz} · RU ${st.lang_ru}`,
     `🎂 Yosh: <16: ${ages['u16'] || 0} · 16-24: ${ages['16-24'] || 0} · 25-39: ${ages['25-39'] || 0} · 40+: ${ages['40+'] || 0}`
@@ -519,23 +530,23 @@ Deno.serve(async (req) => {
     const lang: Lang = body.lang === 'ru' ? 'ru' : 'uz';
 
     if (action === 'board') return json(await board(mode, player));
-    if (action === 'start' && mode === 'geo' && !user) {
-      const items = buildGeo(mulberry32(crypto.getRandomValues(new Uint32Array(1))[0]));
+    if (action === 'start' && QUIZ[mode] && !user) {
+      const items = QUIZ[mode](mulberry32(crypto.getRandomValues(new Uint32Array(1))[0]));
       return json({ guest: true, seconds: GEO_SECONDS, items });
     }
 
     if (!BOT_TOKEN) return json({ error: 'not_configured' }, 503);
     if (!user) return json({ error: 'unauthorized' }, 401);
 
-    if (action === 'start' && mode === 'geo') {
-      // Don't repeat the countries of the player's previous geography session.
-      const pr = await fetch(`${SB_URL}/rest/v1/iq_attempts?select=items&player=eq.${player}&mode=eq.geo&items=not.is.null&order=issued_at.desc&limit=1`, { headers: sbHeaders() });
+    if (action === 'start' && QUIZ[mode]) {
+      // Don't repeat the countries of the player's previous session in this quiz.
+      const pr = await fetch(`${SB_URL}/rest/v1/iq_attempts?select=items&player=eq.${player}&mode=eq.${mode}&items=not.is.null&order=issued_at.desc&limit=1`, { headers: sbHeaders() });
       const prev = pr.ok ? await pr.json() : [];
       const avoid = prev.length ? (prev[0].items as { c: number }[]).map(x => x.c) : [];
       const seed = crypto.getRandomValues(new Uint32Array(1))[0];
-      const id = await rpc('iq_start', { p_player: player, p_mode: 'geo', p_seed: seed });
+      const id = await rpc('iq_start', { p_player: player, p_mode: mode, p_seed: seed });
       if (!id) return json({ error: 'rate_limited' }, 429);
-      const items = buildGeo(mulberry32(seed), avoid);
+      const items = QUIZ[mode](mulberry32(seed), avoid);
       const up = await fetch(`${SB_URL}/rest/v1/iq_attempts?id=eq.${id}`, {
         method: 'PATCH', headers: sbHeaders({ 'Content-Type': 'application/json', Prefer: 'return=minimal' }), body: JSON.stringify({ items })
       });
@@ -557,7 +568,7 @@ Deno.serve(async (req) => {
       const { seed, duration_sec } = rows[0];
       // deno-lint-ignore no-explicit-any
       let items: any[];
-      if (mode === 'geo') {
+      if (QUIZ[mode]) {
         const ir = await fetch(`${SB_URL}/rest/v1/iq_attempts?select=items&id=eq.${encodeURIComponent(String(body.attempt))}`, { headers: sbHeaders() });
         const got = ir.ok ? await ir.json() : [];
         if (!got.length || !Array.isArray(got[0].items)) return json({ error: 'attempt' }, 409);
@@ -568,7 +579,7 @@ Deno.serve(async (req) => {
 
       const age = ['u16', '16-24', '25-39', '40+'].includes(body.age) ? body.age : '16-24';
       const show = body.show === true && age !== 'u16';
-      const inTime = mode === 'geo' ? duration_sec <= GEO_SECONDS + GEO_GRACE : duration_sec <= G.MINUTES[mode] * 60 + GRACE_SEC;
+      const inTime = QUIZ[mode] ? duration_sec <= GEO_SECONDS + GEO_GRACE : duration_sec <= G.MINUTES[mode] * 60 + GRACE_SEC;
       // deno-lint-ignore no-explicit-any
       let rec: any = { counted: false, improved: false };
       if (inTime) {
@@ -616,16 +627,17 @@ Deno.serve(async (req) => {
       const raw = rows[0].raw;
       const bd = await board(mode, player);
       const isBestRow = bd.me && bd.me.raw === raw;
-      if (mode === 'geo') {
+      if (QUIZ[mode]) {
+        const fl = mode === 'flag';
         const sec = Math.max(0, Math.round((Date.parse(rows[0].finished_at) - Date.parse(rows[0].issued_at)) / 1000));
         const jpgG = await renderGeoCard(Image, {
-          score: raw, total: 15, label: tr(lang, 'geoLabel'),
+          score: raw, total: 15, label: tr(lang, fl ? 'flagLabel' : 'geoLabel'),
           cls: tr(lang, (raw >= 14 ? 'g4' : raw >= 10 ? 'g3' : raw >= 6 ? 'g2' : 'g1') as 'g1'),
           timeLine: tr(lang, 'geoTime', { t: `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}` }),
           rankLine: isBestRow ? tr(lang, 'rank', { r: bd.me.rank, n: bd.total }) : undefined,
-          cta: tr(lang, 'geoCta'), link: BOT_LINK
+          cta: tr(lang, fl ? 'flagCta' : 'geoCta'), link: BOT_LINK
         }, await fonts());
-        return json(await prepareShare(user.id, `${player}-geo.jpg`, jpgG, tr(lang, 'geoCaption', { r: raw }), tr(lang, 'btnGeo')));
+        return json(await prepareShare(user.id, `${player}-${mode}.jpg`, jpgG, tr(lang, fl ? 'flagCaption' : 'geoCaption', { r: raw }), tr(lang, fl ? 'btnFlag' : 'btnGeo')));
       }
       const s = iqFrom(raw, mode, bd.hist);
       const isBest = bd.me && bd.me.raw === raw;

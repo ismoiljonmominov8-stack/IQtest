@@ -36,7 +36,10 @@
   const realTg = !!(window.TelegramWebviewProxy || window.external && 'notify' in window.external || window.parent !== window);
   const initData = (realTg && tg && tg.initData) || '';
 
-  const isGeo = it => it && typeof it.type === 'string' && it.type.indexOf('geo') === 0;
+  // Knowledge quizzes (capitals, flags): 15 questions, 3 text answers, server-made questions.
+  const isGeo = it => it && typeof it.type === 'string' && (it.type.indexOf('geo') === 0 || it.type.indexOf('flag') === 0);
+  const QUIZ_MODES = ['geo', 'flag'];
+  const isQuizMode = m => QUIZ_MODES.indexOf(m) >= 0;
   const geoClass = r => r >= 14 ? 'gc4' : r >= 10 ? 'gc3' : r >= 6 ? 'gc2' : 'gc1';
   const GEO_SEC = 150;
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -105,6 +108,7 @@
   const tok = x => SYM[x] ? `<span class="sym ${SYM[x]}">${x}</span>` : `<span class="op">${esc(x)}</span>`;
 
   function stimulusHTML(it, review) {
+    if (it.data && it.data.flag) return `<div class="stim flagbox"><img src="${esc(it.data.flag)}" alt=""></div>`;
     switch (it.type) {
       case 'matrix': return `<div class="stim">${matrixSVG(it.data.cells)}</div>`;
       case 'series': return `<div class="stim series">${it.data.shown.map(n => `<span class="num">${n}</span>`).join('')}<span class="num q">?</span></div>`;
@@ -271,6 +275,7 @@
     full: '<svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 8h8M8 12h8M8 16h5"/><path d="m14.5 16 1.5 1.5 3-3"/></svg>',
     quick: '<svg viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>',
     board: '<svg viewBox="0 0 24 24"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0zM7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4"/></svg>',
+    flag: '<svg viewBox="0 0 24 24"><path d="M5 21V4"/><path d="M5 4h11l-2 4 2 4H5"/></svg>',
     geo: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.6 4 5.6 4 9s-1.4 6.4-4 9c-2.6-2.6-4-5.6-4-9s1.4-6.4 4-9z"/></svg>',
     go: '<svg viewBox="0 0 24 24" class="chev"><path d="m9 6 6 6-6 6"/></svg>'
   };
@@ -287,7 +292,11 @@
         ${navCard('c-quick', 'intro', 'data-m="quick"', 'quick', t('quick'), t('quickShort'))}
         ${navCard('c-board', 'board', '', 'board', t('board'), t('boardShort'))}
       </div>
-      ${navCard('c-geo', 'intro', 'data-m="geo"', 'geo', t('geo'), t('geoShort'))}
+      <h2 class="sec">${t('geoSection')}</h2>
+      <div class="pair">
+        ${navCard('c-geo', 'intro', 'data-m="geo"', 'geo', t('geo'), t('geoShort'))}
+        ${navCard('c-flag', 'intro', 'data-m="flag"', 'flag', t('flag'), t('flagShort'))}
+      </div>
       <h2 class="sec">${t('practice')}</h2>
       <p class="muted small">${t('practiceMeta')}</p>
       <div class="tiles">${G.TYPES.map(ty => `<button class="tile t-${ty}" data-act="practice" data-t="${ty}"><span class="tic">${typeIcon(ty)}</span><span>${t('t_' + ty)}</span></button>`).join('')}</div>
@@ -295,9 +304,9 @@
   }
 
   function renderIntro() {
-    const geo = S.mode === 'geo';
+    const geo = isQuizMode(S.mode);
     const n = geo ? 15 : G.FORMS[S.mode].split(' ').length;
-    const rk = geo ? 'geoRules' : 'rules';
+    const rk = S.mode === 'flag' ? 'flagRules' : geo ? 'geoRules' : 'rules';
     app.innerHTML = `
       ${top(t(S.mode))}
       <p class="meta-big">${t(S.mode + 'Meta')}</p>
@@ -318,7 +327,7 @@
     const showFeedback = practice && chosen !== null;
     const head = practice
       ? `<span class="pill">${t('t_' + S.ptype)}</span>`
-      : `<span class="timer ${S.deadline - Date.now() < (S.mode === 'geo' ? 30000 : 60000) ? 'warn' : ''}" id="timer">${fmtTime(S.deadline - Date.now())}</span>`;
+      : `<span class="timer ${S.deadline - Date.now() < (isQuizMode(S.mode) ? 30000 : 60000) ? 'warn' : ''}" id="timer">${fmtTime(S.deadline - Date.now())}</span>`;
     let nav;
     if (practice) {
       nav = showFeedback ? `<button class="btn primary wide" data-act="next">${S.idx === n - 1 ? t('finish') : t('next')}</button>` : '';
@@ -343,7 +352,7 @@
   function tickTimer() {
     const left = S.deadline - Date.now();
     const el = document.getElementById('timer');
-    if (el) { el.textContent = fmtTime(left); el.classList.toggle('warn', left < (S.mode === 'geo' ? 30000 : 60000)); }
+    if (el) { el.textContent = fmtTime(left); el.classList.toggle('warn', left < (isQuizMode(S.mode) ? 30000 : 60000)); }
     if (left <= 0) finish();
   }
 
@@ -370,7 +379,7 @@
       app.innerHTML = `${top(t(S.mode))}<div class="loading">${t('calculating')}</div>`;
       return;
     }
-    if (S.mode === 'geo') { renderGeoResult(R); return; }
+    if (isQuizMode(S.mode)) { renderGeoResult(R); return; }
     const sc = R.score;
     const breakdown = Object.keys(R.byType).map(ty => {
       const b = R.byType[ty];
@@ -411,9 +420,9 @@
   }
 
   function renderGeoResult(R) {
-    const breakdown = ['geo1', 'geo2', 'geo3'].filter(k => R.byType[k]).map(k => {
+    const breakdown = ['1', '2', '3'].map(n => S.mode + n).filter(k => R.byType[k]).map(k => {
       const b = R.byType[k];
-      return `<div class="brow"><span class="bname">${t('t_' + k)}</span><span class="bbar"><i style="width:${(b.c / b.t * 100).toFixed(0)}%"></i></span><span class="bval">${b.c}/${b.t}</span></div>`;
+      return `<div class="brow"><span class="bname">${t('t_geo' + k.slice(-1))}</span><span class="bbar"><i style="width:${(b.c / b.t * 100).toFixed(0)}%"></i></span><span class="bval">${b.c}/${b.t}</span></div>`;
     }).join('');
     const extra = [];
     let rankNote = '';
@@ -424,8 +433,8 @@
     else if (!R.counted && R.nextAt) rankNote = t('notCountedYet', { t: fmtWhen(R.nextAt) });
     if (S.age === 'u16') extra.push(t('u16'));
     app.innerHTML = `
-      ${top(t('geo'))}
-      <div class="score-big geo"><span class="lbl2">${t('geoYour')}</span><span class="iq">${R.raw}<small>/${R.total}</small></span><span class="cls">${t(geoClass(R.raw))}</span></div>
+      ${top(t(S.mode))}
+      <div class="score-big geo"><span class="lbl2">${t(S.mode + 'Your')}</span><span class="iq">${R.raw}<small>/${R.total}</small></span><span class="cls">${t(geoClass(R.raw))}</span></div>
       <div class="geodots">${S.items.map((it, i) => `<i class="${S.answers[i] === it.answer ? 'ok' : ''}"></i>`).join('')}</div>
       <ul class="facts">
         ${R.me ? `<li class="rankli">${t('rankLine', { r: R.me.rank, n: R.boardTotal })}${rankNote ? `<small>${rankNote}</small>` : ''}</li>` : ''}
@@ -441,7 +450,7 @@
         <button class="btn primary share-big" data-act="share" ${S.sharing ? 'disabled' : ''}><span class="sb-ic" aria-hidden="true">🤝</span><span>${S.sharing ? t('sharing') : t('share')}</span></button>
         <button class="btn tint-green" data-act="board">${t('board')}</button>
         <button class="btn tint-purple" data-act="review">${t('review')}</button>
-        <button class="btn tint-orange" data-act="intro" data-m="geo">${t('again')}</button>
+        <button class="btn tint-orange" data-act="intro" data-m="${S.mode}">${t('again')}</button>
         <button class="btn" data-act="menu">${t('menu')}</button>
       </div>`;
   }
@@ -478,20 +487,20 @@
 
   function renderBoard() {
     const B = S.board, mode = S.boardMode;
-    const tabs = `<div class="tabs">${['full', 'quick', 'geo'].map(m => `<button class="${m === mode ? 'on' : ''}" data-act="boardmode" data-m="${m}">${t(m)}</button>`).join('')}</div>`;
+    const tabs = `<div class="tabs">${['full', 'quick', 'geo', 'flag'].map(m => `<button class="${m === mode ? 'on' : ''}" data-act="boardmode" data-m="${m}">${t('tab_' + m)}</button>`).join('')}</div>`;
     let body;
     if (!B && S.boardErr) body = `<div class="loading">${t('boardOffline')}</div>`;
     else if (!B) body = `<div class="loading">…</div>`;
     else {
       const rows = B.top.map(r => {
-        const val = mode === 'geo' ? r.raw + '/15' : computeIQ(r.raw, mode, B.hist).iq;
+        const val = isQuizMode(mode) ? r.raw + '/15' : computeIQ(r.raw, mode, B.hist).iq;
         const name = r.me ? (r.name ? esc(r.name) + ' · ' + t('you') : t('hiddenYou')) : (r.name ? esc(r.name) : t('hiddenPlayer'));
         const medal = r.rank <= 3 ? ` m${r.rank}` : '';
         return `<li class="lrow${r.me ? ' me' : ''}"><span class="place${medal}">${r.rank}</span><span class="lname">${name}</span><span class="liq">${val}</span><span class="ltime">${fmtTime(r.sec * 1000)}</span></li>`;
       }).join('');
       const meIn = B.top.some(r => r.me);
-      const meRow = B.me && !meIn ? `<li class="lgap">⋯</li><li class="lrow me"><span class="place">${B.me.rank}</span><span class="lname">${B.me.show ? t('you') : t('hiddenYou')}</span><span class="liq">${mode === 'geo' ? B.me.raw + '/15' : computeIQ(B.me.raw, mode, B.hist).iq}</span><span class="ltime">${fmtTime(B.me.sec * 1000)}</span></li>` : '';
-      const head = `<li class="lrow lhead"><span>${t('colPlace')}</span><span>${t('colName')}</span><span>${t(mode === 'geo' ? 'colScore' : 'colIQ')}</span><span>${t('colTime')}</span></li>`;
+      const meRow = B.me && !meIn ? `<li class="lgap">⋯</li><li class="lrow me"><span class="place">${B.me.rank}</span><span class="lname">${B.me.show ? t('you') : t('hiddenYou')}</span><span class="liq">${isQuizMode(mode) ? B.me.raw + '/15' : computeIQ(B.me.raw, mode, B.hist).iq}</span><span class="ltime">${fmtTime(B.me.sec * 1000)}</span></li>` : '';
+      const head = `<li class="lrow lhead"><span>${t('colPlace')}</span><span>${t('colName')}</span><span>${t(isQuizMode(mode) ? 'colScore' : 'colIQ')}</span><span>${t('colTime')}</span></li>`;
       const toggle = initData && B.me && !B.minor
         ? `<label class="check"><input type="checkbox" data-act="visibility" ${B.me.show ? 'checked' : ''}><span>${t('showName')}<small>${t('showNameNote')}</small></span></label>`
         : '';
@@ -500,7 +509,7 @@
         ${B.top.length ? `<ol class="ltable">${head}${rows}${meRow}</ol>` : `<div class="loading">${t('emptyBoard')}</div>`}
         ${status}${B.minor ? `<p class="note">${t('minorNote')}</p>` : ''}${toggle}
         ${initData && B.me ? notifyBox(B.notify) : ''}
-        <p class="note">${mode === 'geo' ? t('geoNote') : B.total >= CONFIG.MIN_NORM_N ? t('calibrated', { n: B.total }) : t('provisional', { n: B.total, m: CONFIG.MIN_NORM_N })}</p>`;
+        <p class="note">${isQuizMode(mode) ? t('geoNote') : B.total >= CONFIG.MIN_NORM_N ? t('calibrated', { n: B.total }) : t('provisional', { n: B.total, m: CONFIG.MIN_NORM_N })}</p>`;
     }
     app.innerHTML = `${top(t('board'))}${tabs}${body}
       <div class="actions"><button class="btn primary" data-act="intro" data-m="${mode}">${t(mode)}</button><button class="btn" data-act="menu">${t('menu')}</button></div>`;
@@ -548,15 +557,17 @@
     app.innerHTML = `<div class="loading">${t('loadingTest')}</div>`;
     S.ranked = false; S.attempt = null; S.startNote = null;
     let items = null;
-    if (S.mode === 'geo') {
+    if (isQuizMode(S.mode)) {
       // Questions always come from the server; without Telegram login they are unranked practice.
       try {
-        const r = await api('start', { mode: 'geo' });
+        const r = await api('start', { mode: S.mode });
         items = r.items;
+        // Load all flag pictures now so each question appears instantly.
+        items.forEach(it => { if (it.data && it.data.flag) { const im = new Image(); im.src = it.data.flag; } });
         if (!r.guest) { S.attempt = r.attempt; S.ranked = true; }
       } catch (e) {
         S.startNote = e.code || 'network';
-        app.innerHTML = `${top(t('geo'))}<div class="loading">${t(S.startNote === 'rate_limited' ? 'rateLimited' : 'serverErr')}</div>
+        app.innerHTML = `${top(t(S.mode))}<div class="loading">${t(S.startNote === 'rate_limited' ? 'rateLimited' : 'serverErr')}</div>
           <div class="actions"><button class="btn primary" data-act="start">${t('retry')}</button><button class="btn" data-act="menu">${t('menu')}</button></div>`;
         return;
       }
@@ -569,7 +580,7 @@
     if (!items) items = G.buildTest(S.mode);   // outside Telegram or server down: local, unranked
     S.items = items;
     S.answers = S.items.map(() => null);
-    S.idx = 0; S.start = Date.now(); S.deadline = S.start + (S.mode === 'geo' ? GEO_SEC * 1000 : G.MINUTES[S.mode] * 60000);
+    S.idx = 0; S.start = Date.now(); S.deadline = S.start + (isQuizMode(S.mode) ? GEO_SEC * 1000 : G.MINUTES[S.mode] * 60000);
     clearInterval(S.timer); S.timer = setInterval(tickTimer, 1000);
     if (tg && tg.enableClosingConfirmation) tg.enableClosingConfirmation();
     go('test');
@@ -618,7 +629,7 @@
 
   async function scoreLocal() {
     Object.assign(S.result, localScore());
-    if (S.mode === 'geo') { S.result.score = { geo: true }; if (S.screen === 'result') render(); return; }
+    if (isQuizMode(S.mode)) { S.result.score = { geo: true }; if (S.screen === 'result') render(); return; }
     let hist = null;
     try { hist = (await api('board', { mode: S.mode })).hist; } catch (e) { S.result.offline = true; }
     S.result.score = computeIQ(S.result.raw, S.mode, hist);
@@ -635,7 +646,7 @@
         inTime: r.inTime, counted: r.counted, improved: r.improved, nextAt: r.next_at,
         me: r.board.me, boardTotal: r.board.total, hist: r.board.hist, notify: !!r.board.notify
       });
-      S.result.score = S.mode === 'geo' ? { geo: true } : computeIQ(r.raw, S.mode, r.board.hist);
+      S.result.score = isQuizMode(S.mode) ? { geo: true } : computeIQ(r.raw, S.mode, r.board.hist);
       S.board = r.board; S.boardMode = S.mode; S.boardAt = new Date();
     } catch (e) {
       S.result.error = true;
@@ -645,7 +656,7 @@
 
   // Best: a picture card prepared by the bot (Telegram 8.0+). Otherwise a short text + bot link.
   async function share() {
-    const text = S.mode === 'geo' ? t('shareTextGeo', { r: S.result.raw }) : t('shareText', { iq: S.result.score.iq });
+    const text = isQuizMode(S.mode) ? t(S.mode === 'flag' ? 'shareTextFlag' : 'shareTextGeo', { r: S.result.raw }) : t('shareText', { iq: S.result.score.iq });
     if (tg && tg.shareMessage && tg.isVersionAtLeast && tg.isVersionAtLeast('8.0') && S.ranked && S.attempt) {
       S.sharing = true; render();
       try {
