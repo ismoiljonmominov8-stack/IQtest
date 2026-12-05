@@ -655,34 +655,43 @@
     });
   }
   if (/[?&]ckdebug/.test(location.search)) window.__ck = () => S.ck;   // for automated tests only
-  function ckNew(level) {
+  function ckNew(level, color) {
     const b = CK.initial();
-    S.ck = { level, b, turn: 1, sel: null, steps: [], last: null, quiet: 0, over: null, busy: false,
+    const me = color === 'black' ? -1 : color === 'white' ? 1 : (Math.random() < .5 ? 1 : -1);   // 1 = white (moves first)
+    S.ck = { level, color, me, b, turn: 1, sel: null, steps: [], last: null, quiet: 0, over: null, busy: false,
       pieces: b.map((v, i) => v ? { id: i, cell: i, v } : null).filter(Boolean) };
     store.set('ckLevel', level);
   }
   const ckMoves = () => CK.moves(S.ck.b, S.ck.turn);
+  const ckView = c => (S.ck && S.ck.me === -1 ? 63 - c : c);   // board cell <-> screen position (same in both directions)
   function renderCk() {
     const G = S.ck;
     if (!G) {
       const lv = S.ckLevel || store.get('ckLevel') || 'standard';
+      const col = S.ckColor || store.get('ckColor') || 'white';
       app.innerHTML = `${top(t('ck'))}
         <p class="lead">${t('ckLead')}</p>
         <h2 class="sec">${t('ckLevel')}</h2>
         <div class="cklv">${CKL.map(l => `<button class="cklv-b${l === lv ? ' on' : ''}" data-act="cklvl" data-l="${l}"><b>${t('ck_' + l)}</b><span>${t('ck_' + l + 'D')}</span></button>`).join('')}</div>
-        <button class="btn primary ckstart" data-act="ckstart" data-l="${lv}">${t('ckPlay')}</button>
+        <h2 class="sec">${t('ckColor')}</h2>
+        <div class="ckcol">${['white', 'black', 'random'].map(c => `<button class="ckcol-b${c === col ? ' on' : ''}" data-act="ckcolor" data-c="${c}"><i class="ckdot ${c === 'white' ? 'w' : c === 'black' ? 'b' : 'r'}"></i>${t('ckc_' + c)}</button>`).join('')}</div>
+        <p class="muted small ckcolnote">${t('ckColNote')}</p>
+        <button class="btn primary ckstart" data-act="ckstart" data-l="${lv}" data-c="${col}">${t('ckPlay')}</button>
         <h2 class="sec">${t('ckRulesT')}</h2>
         <ol class="rules"><li>${t('ckR1')}</li><li>${t('ckR2')}</li><li>${t('ckR3')}</li><li>${t('ckR4')}</li></ol>
+        <h2 class="sec">🏆 ${t('ckRank')}</h2>
+        ${ckRankHTML()}
         <p class="muted small">${t('ckSoon')}</p>`;
+      if (!S.ckBoard && !S.ckBoardLoading) ckLoadBoard();
       return;
     }
     const caps = n => G.pieces.filter(p => CK.side(p.v) === n).length;
     let status;
     if (G.over) status = t(G.over === 'win' ? 'ckWin' : G.over === 'lose' ? 'ckLose' : 'ckDraw');
-    else if (G.turn === 1) status = t(ckMoves().some(m => m.caps.length) ? 'ckMustCap' : 'ckYour');
+    else if (G.turn === G.me) status = t(ckMoves().some(m => m.caps.length) ? 'ckMustCap' : 'ckYour');
     else status = t('ckThinking');
     app.innerHTML = `${top(t('ck'))}
-      <div class="ckbar"><span class="ckchip">${t('ck_' + G.level)}</span><span class="ckst ${G.turn === 1 && !G.over ? 'me' : ''}">${status}</span>
+      <div class="ckbar"><span class="ckchip">${t('ck_' + G.level)}</span><span class="ckchip"><i class="ckdot ${G.me === 1 ? 'w' : 'b'}"></i>${t(G.me === 1 ? 'ckc_white' : 'ckc_black')}</span><span class="ckst ${G.turn === G.me && !G.over ? 'me' : ''}">${status}</span>
         <span class="ckcount"><i class="ckdot w"></i>${caps(1)} <i class="ckdot b"></i>${caps(-1)}</span></div>
       <div class="ckwrap"><div class="ckb" id="ckb">${ckBoardHTML()}</div></div>
       ${G.over ? `<div class="ckend ${G.over}"><div class="pet-big" aria-hidden="true"><div class="${G.over === 'win' ? 'pet-walkbig' : 'pet-read'}"></div></div>
@@ -691,31 +700,51 @@
         ${G.over ? `<button class="btn primary" data-act="ckagain">${t('ckAgain')}</button>` : `<button class="btn ghost" data-act="ckresign">${t('ckResign')}</button>`}
         <button class="btn ghost" data-act="cklevels">${t('ckChange')}</button>
       </div>`;
-    if (!G.over && G.turn === -1 && !G.busy) ckBot();
+    if (!G.over && G.turn !== G.me && !G.busy) ckBot();
+  }
+  // Checkers ranking: only games between two real players count (games, wins, losses, draws, rating).
+  function ckRankHTML() {
+    const B = S.ckBoard;
+    if (!B) return `<div class="loading small">…</div>`;
+    const head = `<li class="ckrow lhead"><span>${t('colPlace')}</span><span>${t('colName')}</span><span>${t('ckColGames')}</span><span>${t('ckColWLD')}</span><span>${t('ckColRating')}</span></li>`;
+    const row = (r, me) => `<li class="ckrow${me ? ' me' : ''}"><span class="place${r.rank <= 3 ? ' m' + r.rank : ''}">${r.rank}</span><span class="lname">${me ? (r.name ? esc(r.name) + ' · ' + t('you') : t('you')) : (r.name ? esc(r.name) : t('hiddenPlayer'))}</span><span>${r.games}</span><span class="ckwld"><b class="w">${r.wins}</b>–<b class="l">${r.losses}</b>–${r.draws}</span><span class="ckrt">${r.rating}</span></li>`;
+    const meIn = B.top.some(r => r.me);
+    const rows = B.top.map(r => row(r, r.me)).join('') + (B.me && !meIn ? `<li class="lgap">⋯</li>` + row(B.me, true) : '');
+    const mine = B.me ? `<p class="ckme">${t('ckMine', { r: B.me.rank, n: B.total, g: B.me.games, w: B.me.wins, l: B.me.losses })}</p>` : '';
+    return B.top.length ? `${mine}<ol class="ltable">${head}${rows}</ol><p class="muted small">${t('ckRankHow')}</p>`
+      : `<div class="ckempty">${t('ckRankEmpty')}</div><p class="muted small">${t('ckRankHow')}</p>`;
+  }
+  async function ckLoadBoard() {
+    S.ckBoardLoading = true;
+    try { S.ckBoard = await api('ckboard', {}); }
+    catch (e) { S.ckBoard = { top: [], total: 0, me: null }; }   // no games recorded yet (or offline): show the empty table
+    S.ckBoardLoading = false;
+    if (S.screen === 'ck' && !S.ck) renderCk();
   }
   function ckBoardHTML() {
-    const G = S.ck, ms = G.turn === 1 && !G.over && !G.busy ? ckMoves() : [];
+    const G = S.ck, ms = G.turn === G.me && !G.over && !G.busy ? ckMoves() : [];
     const movable = new Set(ms.map(m => m.from));
     const cand = G.sel === null ? [] : ms.filter(m => m.from === G.sel && G.steps.every((c, k) => m.path[k] === c));
     const targets = new Set(cand.map(m => m.path[G.steps.length]).filter(x => x !== undefined));
     const lastCells = new Set(G.last ? [G.last.from, ...G.last.path] : []);
     let sq = '';
-    for (let i = 0; i < 64; i++) {
-      const dark = ((i >> 3) + (i & 7)) % 2 === 1;
+    // When playing black the board is turned round, so your own pieces are always at the bottom.
+    for (let d = 0; d < 64; d++) {
+      const i = ckView(d), dark = ((i >> 3) + (i & 7)) % 2 === 1;
       sq += `<div class="cks ${dark ? 'd' : 'l'}${lastCells.has(i) ? ' last' : ''}${targets.has(i) ? ' tgt' : ''}"${dark ? ` data-act="cksq" data-i="${i}"` : ''}></div>`;
     }
     const capNow = new Set(G.sel !== null && cand.length ? cand[0].caps.slice(0, G.steps.length) : []);
     const pcs = G.pieces.map(p => {
       const at = p.id === G.selId && G.steps.length ? G.steps[G.steps.length - 1] : p.cell;
       const cls = ['ckp', p.v > 0 ? 'w' : 'b', Math.abs(p.v) === 2 ? 'k' : '', movable.has(p.cell) && G.sel === null ? 'can' : '', p.cell === G.sel ? 'sel' : '', capNow.has(p.cell) ? 'gone' : ''].filter(Boolean).join(' ');
-      return `<div class="${cls}" data-pid="${p.id}" style="left:${(at & 7) * 12.5}%;top:${(at >> 3) * 12.5}%"></div>`;
+      return `<div class="${cls}" data-pid="${p.id}" style="left:${(ckView(at) & 7) * 12.5}%;top:${(ckView(at) >> 3) * 12.5}%"></div>`;
     }).join('');
     return sq + pcs;
   }
   function ckSync() {   // redraw the board only, so pieces glide instead of jumping
     const el = document.getElementById('ckb');
     if (!el) return render();
-    const G = S.ck, ms = G.turn === 1 && !G.over && !G.busy ? ckMoves() : [];
+    const G = S.ck, ms = G.turn === G.me && !G.over && !G.busy ? ckMoves() : [];
     const html = ckBoardHTML();
     const tmp = document.createElement('div'); tmp.innerHTML = html;
     // squares: replace classes in place
@@ -742,13 +771,13 @@
     G.quiet = (m.caps.length || wasMan) ? 0 : G.quiet + 1;
     G.turn = -G.turn;
     haptic('impactOccurred', m.caps.length ? 'medium' : 'light');
-    if (!CK.moves(G.b, G.turn).length) G.over = G.turn === 1 ? 'lose' : 'win';
+    if (!CK.moves(G.b, G.turn).length) G.over = G.turn === G.me ? 'lose' : 'win';
     else if (G.quiet >= 30) G.over = 'draw';   // 15 moves each with only kings moving and nothing taken
     if (G.over) { haptic('notificationOccurred', G.over === 'win' ? 'success' : 'warning'); setTimeout(() => { if (S.screen === 'ck') render(); }, 450); }
   }
   async function ckBot() {
     const G = S.ck; G.busy = true;
-    const [m] = await Promise.all([ckThink(G.b.slice(), -1, G.level), new Promise(r => setTimeout(r, 450))]);
+    const [m] = await Promise.all([ckThink(G.b.slice(), -G.me, G.level), new Promise(r => setTimeout(r, 450))]);
     if (S.ck !== G || G.over || !m) { if (S.ck === G) G.busy = false; return; }
     // show the bot's move step by step
     const p = G.pieces.find(x => x.cell === m.from);
@@ -766,14 +795,14 @@
     const el = document.getElementById('ckb'); if (!el) return;
     const G = S.ck, p = G.pieces.find(x => x.id === G.selId), at = m.path[k];
     const o = el.querySelector(`.ckp[data-pid="${p.id}"]`);
-    if (o) { o.style.left = (at & 7) * 12.5 + '%'; o.style.top = (at >> 3) * 12.5 + '%'; o.classList.add('sel'); }
+    if (o) { o.style.left = (ckView(at) & 7) * 12.5 + '%'; o.style.top = (ckView(at) >> 3) * 12.5 + '%'; o.classList.add('sel'); }
     const capCell = m.caps[k];
     if (capCell !== undefined) { const c = G.pieces.find(x => x.cell === capCell); const co = c && el.querySelector(`.ckp[data-pid="${c.id}"]`); if (co) co.classList.add('gone'); }
   }
   function ckTap(i) {
-    const G = S.ck; if (!G || G.over || G.busy || G.turn !== 1) return;
+    const G = S.ck; if (!G || G.over || G.busy || G.turn !== G.me) return;
     const ms = ckMoves();
-    const own = CK.side(G.b[i]) === 1;
+    const own = CK.side(G.b[i]) === G.me;
     if (own && G.steps.length === 0) {
       if (!ms.some(m => m.from === i)) { toast(t(ms.some(m => m.caps.length) ? 'ckMustCapT' : 'ckNoMove')); return; }
       G.sel = G.sel === i ? null : i; G.selId = G.sel === null ? null : G.pieces.find(x => x.cell === i).id; G.steps = [];
@@ -1024,10 +1053,11 @@
         break;
       }
       case 'review': go('review'); break;
-      case 'ck': stopTimers(); go('ck'); break;
+      case 'ck': stopTimers(); S.ckBoard = null; go('ck'); break;
       case 'cklvl': S.ckLevel = b.dataset.l; store.set('ckLevel', S.ckLevel); renderCk(); break;
-      case 'ckstart': ckNew(b.dataset.l); render(); break;
-      case 'ckagain': ckNew(S.ck.level); render(); break;
+      case 'ckstart': ckNew(b.dataset.l, b.dataset.c); render(); break;
+      case 'ckagain': ckNew(S.ck.level, S.ck.color); render(); break;
+      case 'ckcolor': S.ckColor = b.dataset.c; store.set('ckColor', S.ckColor); renderCk(); break;
       case 'cklevels': if (S.ck && !S.ck.over && S.ck.last) { confirmBox(t('ckQuitQ'), ok => { if (ok) { S.ck = null; render(); } }); } else { S.ck = null; render(); } break;
       case 'ckresign': confirmBox(t('ckResignQ'), ok => { if (ok && S.ck) { S.ck.over = 'lose'; render(); } }); break;
       case 'cksq': ckTap(+b.dataset.i); break;
