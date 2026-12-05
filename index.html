@@ -277,7 +277,17 @@ svg{overflow:visible}
 .pet-walk.rest{animation-play-state:paused}
 @keyframes petWalk{to{background-position:-352px 0}}
 .pet-read{width:47px;height:40px;background-image:url(pets/read.webp);background-size:100% 100%;transform-origin:50% 100%;animation:petBreathe 3.4s ease-in-out infinite}
-.pet-lie{width:70px;height:32px;background-image:url(pets/lie.webp);background-size:100% 100%;transform-origin:50% 100%;animation:petBreathe 4s ease-in-out infinite}
+.pet-lie{width:92.0px;height:42px}
+.pet-lie i{position:absolute;background-size:100% 100%;background-repeat:no-repeat}
+.pet-lie .base{transform-origin:50% 100%;animation:petBreathe 4s ease-in-out infinite}
+.pet-lie .kick{animation:petKick 1.5s ease-in-out infinite}
+.pet-lie .k2{animation-delay:-.75s}.pet-lie .k3{animation-duration:1.8s;animation-delay:-.3s}.pet-lie .k4{animation-duration:1.8s;animation-delay:-1.2s}
+@keyframes petKick{0%,100%{transform:rotate(-12deg)}50%{transform:rotate(14deg)}}
+.pet-lie .bFootL{left:0.0px;top:8.5px;width:10.8px;height:10.6px;background-image:url(pets/lie_bFootL.webp);transform-origin:6.8px 10.4px;}
+.pet-lie .bFootR{left:10.3px;top:7.2px;width:8.8px;height:9.6px;background-image:url(pets/lie_bFootR.webp);transform-origin:5.5px 9.4px;}
+.pet-lie .gFootL{left:72.5px;top:8.5px;width:7.9px;height:14.5px;background-image:url(pets/lie_gFootL.webp);transform-origin:3.9px 14.3px;}
+.pet-lie .gFootR{left:82.5px;top:12.1px;width:9.4px;height:11.6px;background-image:url(pets/lie_gFootR.webp);transform-origin:2.8px 11.5px;}
+.pet-lie .base{left:3.6px;top:0.0px;width:84.2px;height:42.0px;background-image:url(pets/lie_base.webp);}
 @keyframes petBreathe{50%{transform:scale(1.015,1.03)}}
 @media (prefers-reduced-motion:reduce){.pet{animation:none!important}}
 </style>
@@ -289,6 +299,6 @@ svg{overflow:visible}
 <main id="app"></main>
 <script src="gen.js?v=10"></script>
 <script src="i18n.js?v=10"></script>
-<script src="app.js?v=13"></script>
+<script src="app.js?v=14"></script>
 </body>
 </html>

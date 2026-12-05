@@ -305,7 +305,7 @@
   }
 
   /* ---- Little characters living on the menu cards (decor only, never block taps) ---- */
-  const PET = { walk: { w: 44, h: 40 }, read: { w: 47, h: 40 }, lie: { w: 70, h: 32 } };
+  const PET = { walk: { w: 44, h: 40 }, read: { w: 47, h: 40 }, lie: { w: 92.0, h: 42 } };
   function pets() {
     if (S.screen !== 'menu' || !app.querySelector('.c-guide')) return;
     app.querySelector('.pets')?.remove();
@@ -318,6 +318,7 @@
       const d = document.createElement('div');
       d.className = 'pet pet-' + kind;
       d.style.left = x + 'px'; d.style.top = (top - PET[kind].h + 3) + 'px';
+      if (kind === 'lie') d.innerHTML = '<i class="kick bFootL"></i><i class="kick k2 bFootR"></i><i class="kick k3 gFootL"></i><i class="kick k4 gFootR"></i><i class="base"></i>';
       layer.appendChild(d); return d;
     };
     const guide = app.querySelector('.c-guide'), board = app.querySelector('.c-board'), geoRow = app.querySelector('.c-geo')?.parentElement;
