@@ -342,7 +342,7 @@
         x += dir * dt * 0.022;
         if (x >= max || x <= min) { x = Math.max(min, Math.min(max, x)); dir = -dir; pause = 1200 + Math.random() * 1800; w.classList.add('rest'); }
       }
-      w.style.transform = `translateX(${(x - min).toFixed(1)}px)` + (dir > 0 ? ' scaleX(-1)' : '');
+      w.style.transform = `translateX(${(x - min).toFixed(1)}px)` + (dir < 0 ? ' scaleX(-1)' : '');
       requestAnimationFrame(step);
     };
     requestAnimationFrame(step);
