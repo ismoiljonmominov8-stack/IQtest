@@ -126,7 +126,10 @@ svg{overflow:visible}
 .fb.good{background:color-mix(in srgb,var(--good) 14%,transparent)}
 .fb.bad{background:color-mix(in srgb,var(--bad) 12%,transparent)}
 /* result */
-.loading{padding:60px 0;text-align:center;color:var(--muted)}
+.loading{padding:40px 0 60px;text-align:center;color:var(--muted)}
+.pet-big{display:flex;justify-content:center;margin:0 auto 14px}
+.pet-big .pet-read{position:relative;width:118px;height:100px;background:url(pets/read.webp) 0 0/100% 100% no-repeat;transform-origin:50% 100%;animation:petBreathe 3.4s ease-in-out infinite,petBob 1.6s ease-in-out infinite}
+@keyframes petBob{50%{translate:0 -3px}}
 .score-big{display:flex;flex-direction:column;align-items:center;margin:4px 0 2px}
 .lbl2{color:var(--muted);font-weight:600}
 .score-big .iq{font-size:84px;font-weight:800;line-height:1;letter-spacing:-.03em;color:var(--accent);font-variant-numeric:tabular-nums}
@@ -303,6 +306,6 @@ svg{overflow:visible}
 <main id="app"></main>
 <script src="gen.js?v=16"></script>
 <script src="i18n.js?v=16"></script>
-<script src="app.js?v=16"></script>
+<script src="app.js?v=17"></script>
 </body>
 </html>

@@ -304,55 +304,111 @@
       <p class="muted small">${t('practiceMeta')}</p>
       <div class="tiles">${G.TYPES.map(ty => `<button class="tile t-${ty}" data-act="practice" data-t="${ty}"><span class="tic">${typeIcon(ty)}</span><span>${t('t_' + ty)}</span></button>`).join('')}</div>
       <footer class="foot"><span class="muted small">${t('disclaimer')}</span></footer>`;
-    requestAnimationFrame(pets);
   }
 
-  /* ---- Little characters living on the menu cards (decor only, never block taps) ---- */
+  /* ---- Little characters on every screen (decor only: never over words, icons or pictures, never block taps) ---- */
   const PET = { walk: { w: 44, h: 40 }, read: { w: 47, h: 40 }, lie: { w: 92.0, h: 42 } };
+  const LIE_PARTS = '<i class="kick bFootL"></i><i class="kick k2 bFootR"></i><i class="kick k3 gFootL"></i><i class="kick k4 gFootR"></i><i class="base"></i>';
+  const STILL = matchMedia('(prefers-reduced-motion: reduce)');
+  let petSeed = 0;
   function pets() {
-    if (S.screen !== 'menu' || !app.querySelector('.c-guide')) return;
     app.querySelector('.pets')?.remove();
+    // Loading / waiting message: one big reading pair above the text.
+    app.querySelectorAll('.loading').forEach(el => {
+      if (!el.querySelector('.pet-big')) el.insertAdjacentHTML('afterbegin', '<div class="pet-big" aria-hidden="true"><div class="pet-read"></div></div>');
+    });
+    const base = app.getBoundingClientRect();
+    if (base.width < 200) return;
+    const rel = r => ({ l: r.left - base.left, r: r.right - base.left, t: r.top - base.top, b: r.bottom - base.top });
+    // Everything a character must not cover: every line of text, icons, pictures, inputs, timer, progress bar.
+    const blocks = [];
+    const tw = document.createTreeWalker(app, NodeFilter.SHOW_TEXT, { acceptNode: n => n.nodeValue.trim() && !n.parentElement.closest('.pets,.pet-big') ? 1 : 2 });
+    const rg = document.createRange();
+    for (let n; (n = tw.nextNode());) { rg.selectNodeContents(n); for (const r of rg.getClientRects()) if (r.width) blocks.push(rel(r)); }
+    app.querySelectorAll('svg,img,input,.timer,.progress,.pet-big,.ic,.tic,.lbl').forEach(el => { if (!el.closest('.pets')) { const r = el.getBoundingClientRect(); if (r.width) blocks.push(rel(r)); } });
+    const free = (x, y, w, h) => !blocks.some(k => x < k.r + 3 && x + w > k.l - 3 && y < k.b + 3 && y + h > k.t - 3);
+    // Places to stand: the top edge of any card-like box.
+    const anchors = [...app.querySelectorAll('.nav,.tile,.stim,.opt,.score-big,.ltable,.card,.facts li,.rv,.notify,.fb,.check,.prose,.share-big,.btn')]
+      .filter(el => !el.closest('.pets') && el.offsetWidth >= 110 && el.offsetHeight >= 34)
+      .map(el => rel(el.getBoundingClientRect()));
+    if (!anchors.length) return;
+    const W = base.width;
+    // Same screen, same places (no jumping when the screen redraws); a new screen reshuffles.
+    let sd = petSeed; const rnd = () => ((sd = (sd * 16807 + 11) % 2147483647) / 2147483647);
+    const spots = [];
+    for (const a of anchors) {
+      const top = a.t + 3;
+      for (const kind of ['walk', 'lie', 'read']) {
+        const { w, h } = PET[kind], y = top - h;
+        if (y < 0) continue;
+        const ok = [];
+        for (let x = Math.max(4, a.l + 8); x + w <= Math.min(W - 4, a.r - 8); x += 4) ok.push(free(x, y, w, h) ? x : null);
+        // longest free run along this edge
+        let best = null, cur = null;
+        ok.forEach(x => { if (x === null) cur = null; else { if (!cur) cur = { s: x, e: x }; else cur.e = x; if (!best || cur.e - cur.s > best.e - best.s) best = { ...cur }; } });
+        if (!best) continue;
+        if (kind === 'walk' && best.e - best.s < 70) continue;
+        spots.push({ kind, y, top, s: best.s, e: best.e, a });
+      }
+    }
+    if (!spots.length) return;
     const layer = document.createElement('div');
     layer.className = 'pets'; layer.setAttribute('aria-hidden', 'true');
     app.appendChild(layer);
-    const base = app.getBoundingClientRect();
-    const box = el => { const r = el.getBoundingClientRect(); return { l: r.left - base.left, r: r.right - base.left, t: r.top - base.top }; };
-    const add = (kind, x, top) => {
-      const d = document.createElement('div');
-      d.className = 'pet pet-' + kind;
-      d.style.left = x + 'px'; d.style.top = (top - PET[kind].h + 3) + 'px';
-      if (kind === 'lie') d.innerHTML = '<i class="kick bFootL"></i><i class="kick k2 bFootR"></i><i class="kick k3 gFootL"></i><i class="kick k4 gFootR"></i><i class="base"></i>';
-      layer.appendChild(d); return d;
-    };
-    const guide = app.querySelector('.c-guide'), board = app.querySelector('.c-board'), geoRow = app.querySelector('.c-geo')?.parentElement;
-    // reading on the guide card, right corner
-    const g = box(guide); add('read', g.r - PET.read.w - 22, g.t);
-    // lying on the ranking card, right corner
-    if (board) { const b = box(board); add('lie', b.r - PET.lie.w - 12, b.t); }
-    // walking back and forth along the geography row, never over the section title
-    const row = geoRow || app.querySelector('.pair');
-    const p = box(row), h2 = row.previousElementSibling;
-    let min = p.l + 6;
-    if (h2 && h2.tagName === 'H2') { const rg = document.createRange(); rg.selectNodeContents(h2); min = Math.max(min, rg.getBoundingClientRect().right - base.left + 10); }
-    const max = p.r - PET.walk.w - 6;
-    const w = add('walk', min, p.t);
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    let x = min + Math.random() * (max - min), dir = Math.random() < .5 ? 1 : -1, last = 0, pause = 0;
+    const max = Math.min(4, Math.max(1, Math.round(app.scrollHeight / 330)));
+    const used = [], kinds = { walk: 0, read: 0, lie: 0 };
+    const order = spots.map(sp => ({ sp, k: rnd() })).sort((p, q) => p.k - q.k).map(p => p.sp);
+    order.sort((p, q) => kinds[p.kind] - kinds[q.kind]);   // stable: keep shuffle, prefer variety below
+    const placed = [];
+    for (let round = 0; round < 3 && placed.length < max; round++) {
+      for (const sp of order) {
+        if (placed.length >= max) break;
+        if (kinds[sp.kind] > round) continue;
+        if (used.some(u => Math.abs(u - sp.top) < 120)) continue;   // keep them spread out
+        const { w } = PET[sp.kind];
+        const x = sp.kind === 'walk' ? sp.s : sp.s + Math.floor(rnd() * Math.max(1, sp.e - sp.s + 1) / 4) * 4;
+        // one more check for this exact spot (and the whole walking run)
+        if (!free(sp.kind === 'walk' ? sp.s : x, sp.y, sp.kind === 'walk' ? sp.e - sp.s + w : w, PET[sp.kind].h)) continue;
+        const d = document.createElement('div');
+        d.className = 'pet pet-' + sp.kind;
+        d.style.left = x + 'px'; d.style.top = sp.y + 'px';
+        if (sp.kind === 'lie') d.innerHTML = LIE_PARTS;
+        layer.appendChild(d);
+        blocks.push({ l: sp.kind === 'walk' ? sp.s : x, r: (sp.kind === 'walk' ? sp.e : x) + w, t: sp.y, b: sp.y + PET[sp.kind].h });
+        used.push(sp.top); kinds[sp.kind]++;
+        placed.push({ d, sp });
+      }
+    }
+    if (STILL.matches) return;
+    for (const { d, sp } of placed) if (sp.kind === 'walk') walkLoop(d, 0, sp.e - sp.s, rnd);
+  }
+  function walkLoop(w, min, max, rnd) {
+    let x = min + rnd() * (max - min), dir = rnd() < .5 ? 1 : -1, last = 0, pause = 0;
     const step = now => {
       if (!w.isConnected) return;
       const dt = Math.min(64, now - (last || now)); last = now;
       if (pause > 0) { pause -= dt; if (pause <= 0) w.classList.remove('rest'); }
       else {
         x += dir * dt * 0.022;
-        if (x >= max || x <= min) { x = Math.max(min, Math.min(max, x)); dir = -dir; pause = 1200 + Math.random() * 1800; w.classList.add('rest'); }
+        if (x >= max || x <= min) { x = Math.max(min, Math.min(max, x)); dir = -dir; pause = 1200 + rnd() * 1800; w.classList.add('rest'); }
       }
-      w.style.transform = `translateX(${(x - min).toFixed(1)}px)` + (dir > 0 ? ' scaleX(-1)' : '');
+      w.style.transform = `translateX(${x.toFixed(1)}px)` + (dir > 0 ? ' scaleX(-1)' : '');
       requestAnimationFrame(step);
     };
     requestAnimationFrame(step);
   }
+  // Redraw the characters whenever a screen is drawn (any change of the app's direct content).
+  let petTimer, petScreen = '';
+  new MutationObserver(muts => {
+    if (muts.every(m => [...m.addedNodes, ...m.removedNodes].every(n => n.nodeType === 1 && n.classList.contains('pets')))) return;
+    const key = S.screen + ':' + (S.idx || 0);
+    if (key !== petScreen) { petScreen = key; petSeed = (petSeed * 31 + key.length * 977 + (S.idx || 0) * 131 + Date.now() % 1000) % 2147483647 || 1; }
+    clearTimeout(petTimer); petTimer = setTimeout(() => requestAnimationFrame(pets), 60);
+  }).observe(app, { childList: true });
   let petResize;
   addEventListener('resize', () => { clearTimeout(petResize); petResize = setTimeout(pets, 200); });
+  // images change the layout when they arrive: place again once they are in
+  app.addEventListener('load', () => { clearTimeout(petTimer); petTimer = setTimeout(() => requestAnimationFrame(pets), 60); }, true);
 
   function renderIntro() {
     const geo = isQuizMode(S.mode);
