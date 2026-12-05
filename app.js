@@ -669,38 +669,56 @@
     if (!G) {
       const lv = S.ckLevel || store.get('ckLevel') || 'standard';
       const col = S.ckColor || store.get('ckColor') || 'white';
-      app.innerHTML = `${top(t('ck'))}
-        <p class="lead">${t('ckLead')}</p>
+      const tab = S.ckTab || 'bot';
+      const colors = `<h2 class="sec">${t('ckColor')}</h2>
+        <div class="ckcol">${['white', 'black', 'random'].map(c => `<button class="ckcol-b${c === col ? ' on' : ''}" data-act="ckcolor" data-c="${c}"><i class="ckdot ${c === 'white' ? 'w' : c === 'black' ? 'b' : 'r'}"></i>${t('ckc_' + c)}</button>`).join('')}</div>`;
+      let body;
+      if (tab === 'bot') body = `
         <h2 class="sec">${t('ckLevel')}</h2>
         <div class="cklv">${CKL.map(l => `<button class="cklv-b${l === lv ? ' on' : ''}" data-act="cklvl" data-l="${l}"><b>${t('ck_' + l)}</b><span>${t('ck_' + l + 'D')}</span></button>`).join('')}</div>
-        <h2 class="sec">${t('ckColor')}</h2>
-        <div class="ckcol">${['white', 'black', 'random'].map(c => `<button class="ckcol-b${c === col ? ' on' : ''}" data-act="ckcolor" data-c="${c}"><i class="ckdot ${c === 'white' ? 'w' : c === 'black' ? 'b' : 'r'}"></i>${t('ckc_' + c)}</button>`).join('')}</div>
+        ${colors}
         <p class="muted small ckcolnote">${t('ckColNote')}</p>
         <button class="btn primary ckstart" data-act="ckstart" data-l="${lv}" data-c="${col}">${t('ckPlay')}</button>
-        <h2 class="sec">${t('ckRulesT')}</h2>
-        <ol class="rules"><li>${t('ckR1')}</li><li>${t('ckR2')}</li><li>${t('ckR3')}</li><li>${t('ckR4')}</li></ol>
+        <p class="muted small">${t('ckBotNote')}</p>`;
+      else if (!initData) body = `<div class="ckempty">${t('ckNeedTg')}</div>`;
+      else if (tab === 'friend') body = `
+        <p class="ckhow">${t('ckFriendHow')}</p>
+        ${colors}
+        <button class="btn primary ckstart" data-act="ckfriend" data-c="${col}">🔗 ${t('ckFriendGo')}</button>
+        <p class="muted small">${t('ckTimeNote')}</p>`;
+      else body = `<div id="cklobby">${ckLobbyHTML()}</div>`;
+      app.innerHTML = `${top(t('ck'))}
+        <div class="tabs cktabs">${['bot', 'friend', 'live'].map(x => `<button class="${x === tab ? 'on' : ''}" data-act="cktab" data-t="${x}">${t('ckTab_' + x)}</button>`).join('')}</div>
+        ${body}
         <h2 class="sec">🏆 ${t('ckRank')}</h2>
         ${ckRankHTML()}
-        <p class="muted small">${t('ckSoon')}</p>`;
+        <h2 class="sec">${t('ckRulesT')}</h2>
+        <ol class="rules"><li>${t('ckR1')}</li><li>${t('ckR2')}</li><li>${t('ckR3')}</li><li>${t('ckR4')}</li></ol>`;
       if (!S.ckBoard && !S.ckBoardLoading) ckLoadBoard();
+      if (tab === 'live' && initData) ckLobbyStart();
       return;
     }
+    if (G.online && G.status === 'waiting') { renderCkWait(); ckPoll(); return; }
     const caps = n => G.pieces.filter(p => CK.side(p.v) === n).length;
     let status;
-    if (G.over) status = t(G.over === 'win' ? 'ckWin' : G.over === 'lose' ? 'ckLose' : 'ckDraw');
+    if (G.over) status = t(G.over === 'win' ? 'ckWin' : G.over === 'lose' ? (G.online ? 'ckLoseP' : 'ckLose') : G.over === 'cancel' ? 'ckCancelled' : 'ckDraw');
     else if (G.turn === G.me) status = t(ckMoves().some(m => m.caps.length) ? 'ckMustCap' : 'ckYour');
-    else status = t('ckThinking');
+    else status = t(G.online ? 'ckOppTurn' : 'ckThinking');
+    const endSub = !G.over ? '' : G.online ? t('ckEnd_' + (G.reason || 'nomoves') + (G.over === 'win' ? 'W' : G.over === 'lose' ? 'L' : ''), { n: G.opp && G.opp.name ? esc(G.opp.name) : '—' }) + (G.ranked ? ' ' + t('ckRanked') : '')
+      : t(G.over === 'win' ? 'ckWinSub' : G.over === 'lose' ? 'ckLoseSub' : 'ckDrawSub');
     app.innerHTML = `${top(t('ck'))}
-      <div class="ckbar"><span class="ckchip">${t('ck_' + G.level)}</span><span class="ckchip"><i class="ckdot ${G.me === 1 ? 'w' : 'b'}"></i>${t(G.me === 1 ? 'ckc_white' : 'ckc_black')}</span><span class="ckst ${G.turn === G.me && !G.over ? 'me' : ''}">${status}</span>
+      <div class="ckbar${G.online ? ' on' : ''}">${G.online ? `<span class="ckchip ckopp">👤 ${esc((G.opp && G.opp.name) || '—')}</span>` : `<span class="ckchip">${t('ck_' + G.level)}</span>`}<span class="ckchip"><i class="ckdot ${G.me === 1 ? 'w' : 'b'}"></i>${t(G.me === 1 ? 'ckc_white' : 'ckc_black')}</span><span class="ckst ${G.turn === G.me && !G.over ? 'me' : ''}">${status}</span>
+        ${G.online && !G.over ? `<span class="ckchip ckclock${G.turn === G.me ? ' me' : ''}" id="ckclock">⏱ ${ckClock(G)}</span>` : ''}
         <span class="ckcount"><i class="ckdot w"></i>${caps(1)} <i class="ckdot b"></i>${caps(-1)}</span></div>
       <div class="ckwrap"><div class="ckb" id="ckb">${ckBoardHTML()}</div></div>
       ${G.over ? `<div class="ckend ${G.over}"><div class="pet-big" aria-hidden="true"><div class="${G.over === 'win' ? 'pet-walkbig' : 'pet-read'}"></div></div>
-        <b>${status}</b><span>${t(G.over === 'win' ? 'ckWinSub' : G.over === 'lose' ? 'ckLoseSub' : 'ckDrawSub')}</span></div>` : ''}
+        <b>${status}</b><span>${endSub}</span></div>` : ''}
       <div class="ckact">
-        ${G.over ? `<button class="btn primary" data-act="ckagain">${t('ckAgain')}</button>` : `<button class="btn ghost" data-act="ckresign">${t('ckResign')}</button>`}
-        <button class="btn ghost" data-act="cklevels">${t('ckChange')}</button>
+        ${G.over ? `<button class="btn primary" data-act="${G.online ? 'cknewgame' : 'ckagain'}">${t(G.online ? 'ckNewGame' : 'ckAgain')}</button>` : `<button class="btn ghost" data-act="ckresign">${t('ckResign')}</button>`}
+        ${G.online ? (G.over ? `<button class="btn ghost" data-act="menu">${t('menu')}</button>` : '') : `<button class="btn ghost" data-act="cklevels">${t('ckChange')}</button>`}
       </div>`;
-    if (!G.over && G.turn !== G.me && !G.busy) ckBot();
+    if (G.online) { if (!G.over) { ckPoll(); ckTickStart(); } }
+    else if (!G.over && G.turn !== G.me && !G.busy) ckBot();
   }
   // Checkers ranking: only games between two real players count (games, wins, losses, draws, rating).
   function ckRankHTML() {
@@ -716,7 +734,7 @@
   }
   async function ckLoadBoard() {
     S.ckBoardLoading = true;
-    try { S.ckBoard = await api('ckboard', {}); }
+    try { S.ckBoard = await api('ck_board', {}); }
     catch (e) { S.ckBoard = { top: [], total: 0, me: null }; }   // no games recorded yet (or offline): show the empty table
     S.ckBoardLoading = false;
     if (S.screen === 'ck' && !S.ck) renderCk();
@@ -799,6 +817,173 @@
     const capCell = m.caps[k];
     if (capCell !== undefined) { const c = G.pieces.find(x => x.cell === capCell); const co = c && el.querySelector(`.ckp[data-pid="${c.id}"]`); if (co) co.classList.add('gone'); }
   }
+  /* ---- playing against real people (friend link, lobby) ---- */
+  const ckApi = (action, extra) => api(action, Object.assign({ lang: S.lang, show: !!S.showName }, extra || {}));
+  const ckLink = id => `https://t.me/IQvsAIbot?start=ck_${id}`;
+  function ckFromServer(v) {
+    const over = v.status !== 'over' ? null : v.result === null ? 'cancel' : v.result === 0 ? 'draw' : v.result === v.me ? 'win' : 'lose';
+    return { online: true, id: v.id, version: v.version, me: v.me, b: v.board, turn: v.turn, last: v.last, plies: v.plies,
+      status: v.status, over, reason: v.reason, opp: v.opp, left: v.left, leftAt: Date.now(), ranked: v.ranked, creator: v.creator, open: v.open,
+      sel: null, selId: null, steps: [], busy: false, pieces: v.board.map((p, i) => p ? { id: i, cell: i, v: p } : null).filter(Boolean) };
+  }
+  function ckOpen(v) {   // show a game the server sent
+    if (!v) return;
+    S.ck = ckFromServer(v); S.screen = 'ck';
+    if (S.ck.over) haptic('notificationOccurred', S.ck.over === 'win' ? 'success' : 'warning');
+    render();
+  }
+  const ckErr = e => toast(t(e === 'taken' ? 'ckErrTaken' : e === 'ended' ? 'ckErrEnded' : e === 'not_found' ? 'ckErrNotFound' : e === 'offline' ? 'ckErrOffline' : e === 'busy' ? 'ckErrBusy' : 'ckErrNet'));
+  async function ckStartOnline(kind, extra) {
+    if (S.ckWaitingReq) return; S.ckWaitingReq = true;
+    try {
+      const r = await ckApi(kind, extra);
+      if (r.error && !r.game) ckErr(r.error);
+      else { if (r.error === 'busy') toast(t('ckErrBusy')); ckOpen(r.game); }
+    } catch (e) { ckErr(e.code); }
+    S.ckWaitingReq = false;
+  }
+  function renderCkWait() {
+    const G = S.ck, link = ckLink(G.id);
+    app.innerHTML = `${top(t('ck'))}
+      <div class="ckwait">
+        <div class="pet-big" aria-hidden="true"><div class="pet-read"></div></div>
+        <b>${t(G.open ? 'ckWaitOpen' : 'ckWaitFriend')}</b>
+        <span>${t(G.open ? 'ckWaitOpenSub' : 'ckWaitFriendSub')}</span>
+        <span class="ckme2"><i class="ckdot ${G.me === 1 ? 'w' : 'b'}"></i>${t(G.me === 1 ? 'ckc_white' : 'ckc_black')}</span>
+      </div>
+      ${G.open ? '' : `<button class="btn share-big" data-act="ckshare"><span class="sb-ic" aria-hidden="true">🔗</span><span>${t('ckShareBtn')}</span></button>
+      <div class="cklink"><code>${esc(link)}</code><button class="btn ghost" data-act="ckcopy">${t('ckCopy')}</button></div>`}
+      <div class="ckact"><button class="btn ghost" data-act="ckresign">${t('ckCancelWait')}</button></div>`;
+  }
+  function ckShare() {
+    const G = S.ck; if (!G) return;
+    const link = ckLink(G.id), text = t('ckShareText');
+    if (tg && tg.openTelegramLink) tg.openTelegramLink(`https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(text)}`);
+    else if (navigator.share) navigator.share({ text: text + ' ' + link }).catch(() => { });
+    else ckCopy();
+  }
+  function ckCopy() {
+    const link = ckLink(S.ck.id);
+    (navigator.clipboard ? navigator.clipboard.writeText(link) : Promise.reject()).then(() => toast(t('ckCopied')), () => toast(link));
+  }
+  const ckClock = G => { const s = Math.max(0, Math.round((G.left || 0) - (Date.now() - G.leftAt) / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+  function ckTickStart() {
+    if (S.ckTick) return;
+    S.ckTick = setInterval(() => {
+      const G = S.ck, el = document.getElementById('ckclock');
+      if (!G || !G.online || G.over || S.screen !== 'ck') { clearInterval(S.ckTick); S.ckTick = null; return; }
+      if (el) el.textContent = '⏱ ' + ckClock(G);
+    }, 1000);
+  }
+  // Waits for the other player: the server answers as soon as something changes (or after ~20 s).
+  async function ckPoll() {
+    if (S.ckPolling) return;
+    S.ckPolling = true;
+    let fails = 0;
+    while (S.screen === 'ck' && S.ck && S.ck.online && !S.ck.over) {
+      const G = S.ck;
+      try {
+        const r = await ckApi('ck_state', { id: G.id, v: G.version });
+        fails = 0;
+        if (S.ck === G && r.game) await ckApplyServer(r.game);
+        else if (r.error) { ckErr(r.error); break; }
+      } catch (e) { if (++fails > 2) toast(t('ckErrNet')); await new Promise(x => setTimeout(x, 2000)); }
+    }
+    S.ckPolling = false;
+  }
+  async function ckApplyServer(v) {
+    const G = S.ck;
+    if (!G || G.id !== v.id) return;
+    if (v.version === G.version) { G.left = v.left; G.leftAt = Date.now(); return; }
+    if (v.version < G.version) return;
+    const wasWaiting = G.status === 'waiting';
+    const oppMove = v.last && v.last.by !== G.me && v.plies === G.plies + 1 && G.status === 'active' && !G.busy;
+    if (oppMove && S.screen === 'ck') {
+      // the opponent's move glides across the board, one jump at a time
+      const m = v.last; G.busy = true;
+      const p = G.pieces.find(x => x.cell === m.from);
+      if (p) {
+        G.sel = m.from; G.selId = p.id; G.steps = [];
+        for (let k = 0; k < m.path.length; k++) { G.steps.push(m.path[k]); ckSyncBot(m, k); await new Promise(x => setTimeout(x, 300)); }
+        G.pieces = G.pieces.filter(x => !m.caps.includes(x.cell));
+        p.cell = m.path[m.path.length - 1]; p.v = v.board[p.cell];
+        haptic('impactOccurred', m.caps.length ? 'medium' : 'light');
+      }
+      if (S.ck !== G) return;
+      Object.assign(G, { b: v.board, turn: v.turn, last: v.last, plies: v.plies, version: v.version, status: v.status, left: v.left, leftAt: Date.now(), ranked: v.ranked, opp: v.opp, sel: null, selId: null, steps: [], busy: false });
+      if (!p) G.pieces = v.board.map((q, i) => q ? { id: i, cell: i, v: q } : null).filter(Boolean);
+    } else if (v.last && v.last.by === G.me && v.plies === G.plies && !wasWaiting) {
+      Object.assign(G, { version: v.version, left: v.left, leftAt: Date.now(), status: v.status, ranked: v.ranked });   // our own move, already on screen
+    } else {
+      const keepPieces = G.b.join() === v.board.join();
+      const fresh = ckFromServer(v); if (keepPieces) fresh.pieces = G.pieces;
+      S.ck = fresh;
+    }
+    const N = S.ck;
+    if (v.status === 'over') {
+      N.over = v.result === null ? 'cancel' : v.result === 0 ? 'draw' : v.result === N.me ? 'win' : 'lose';
+      N.reason = v.reason; N.ranked = v.ranked;
+      haptic('notificationOccurred', N.over === 'win' ? 'success' : 'warning');
+      S.ckBoard = null;
+    }
+    if (wasWaiting && v.status === 'active') haptic('notificationOccurred', 'success');
+    if (S.screen === 'ck') render();
+  }
+  async function ckSendMove(m) {
+    const G = S.ck;
+    // show it at once, then let the server confirm
+    G.busy = true;
+    const p = G.pieces.find(x => x.cell === m.from);
+    G.pieces = G.pieces.filter(x => !m.caps.includes(x.cell));
+    p.cell = m.to; p.v = m.king ? 2 * G.me : G.b[m.from];
+    G.b = CK.apply(G.b, m); G.turn = -G.turn; G.last = Object.assign({ by: G.me }, m); G.plies++;
+    G.sel = null; G.selId = null; G.steps = [];
+    haptic('impactOccurred', m.caps.length ? 'medium' : 'light');
+    ckSync();
+    let r = null;
+    for (let tries = 0; tries < 2 && !r; tries++) {
+      try { r = await ckApi('ck_move', { id: G.id, v: G.version, from: m.from, path: m.path }); }
+      catch (e) { await new Promise(x => setTimeout(x, 1200)); }
+    }
+    if (S.ck !== G) return;
+    G.busy = false;
+    if (!r) { toast(t('ckErrNet')); try { const s2 = await ckApi('ck_state', { id: G.id, v: -1 }); if (s2.game) { S.ck = ckFromServer(s2.game); } } catch (e) { } if (S.screen === 'ck') render(); return; }
+    if (r.error) {
+      if (r.error !== 'stale') toast(t('ckErrSync'));
+      if (r.game) S.ck = ckFromServer(r.game);
+      if (S.screen === 'ck') render(); return;
+    }
+    const v = r.game;
+    Object.assign(G, { version: v.version, left: v.left, leftAt: Date.now(), status: v.status, ranked: v.ranked, b: v.board, turn: v.turn });
+    if (v.status === 'over') { G.over = v.result === 0 ? 'draw' : v.result === G.me ? 'win' : 'lose'; G.reason = v.reason; S.ckBoard = null; haptic('notificationOccurred', G.over === 'win' ? 'success' : 'warning'); }
+    setTimeout(() => { if (S.screen === 'ck' && S.ck === G) render(); }, 280);
+  }
+  // Lobby: who is online, open challenges, invitations for me (refreshed every 4 s while open).
+  function ckLobbyHTML() {
+    const L = S.ckLobby;
+    if (!L) return `<div class="loading small">…</div>`;
+    const sec = (title, inner) => `<h2 class="sec">${title}</h2>${inner}`;
+    let h = '';
+    if (L.mine && L.mine.status === 'active') h += `<button class="btn primary ckstart" data-act="ckresume">${t('ckResume')}</button>`;
+    if (L.invites.length) h += sec(t('ckInvites'), `<ul class="cklist">${L.invites.map(x => `<li><span class="ckwho">♟ ${esc(x.name)}</span><span class="ckbtns"><button class="btn primary sm" data-act="ckjoin" data-id="${x.id}">${t('ckAccept')}</button></span></li>`).join('')}</ul>`);
+    if (L.open.length) h += sec(t('ckOpenGames'), `<ul class="cklist">${L.open.map(x => `<li><span class="ckwho">${esc(x.name)} <i class="ckdot ${x.color === 1 ? 'w' : 'b'}"></i></span><button class="btn primary sm" data-act="ckjoin" data-id="${x.id}">${t('ckJoin')}</button></li>`).join('')}</ul>`);
+    h += sec(`🟢 ${t('ckOnline')} · ${L.online.length}`, L.online.length
+      ? `<ul class="cklist">${L.online.map(x => `<li><span class="ckwho"><i class="ckon${x.playing ? ' busy' : ''}"></i>${esc(x.name)}</span>${x.playing ? `<span class="muted small">${t('ckPlaying')}</span>` : `<button class="btn ghost sm" data-act="ckinvite" data-id="${x.id}">${t('ckInvite')}</button>`}</li>`).join('')}</ul>`
+      : `<div class="ckempty">${t('ckNobody')}</div>`);
+    h += `<button class="btn primary ckstart" data-act="ckopen">📣 ${t('ckOpenBtn')}</button><p class="muted small">${t('ckOpenNote')}</p>`;
+    return h;
+  }
+  function ckLobbyStart() {
+    if (S.ckLobbyTimer) return;
+    const tick = async () => {
+      if (S.screen !== 'ck' || S.ck || S.ckTab !== 'live') { clearInterval(S.ckLobbyTimer); S.ckLobbyTimer = null; return; }
+      try { S.ckLobby = await ckApi('ck_lobby'); } catch (e) { if (!S.ckLobby) S.ckLobby = { online: [], open: [], invites: [], mine: null }; }
+      const el = document.getElementById('cklobby');
+      if (el && S.screen === 'ck' && !S.ck) el.innerHTML = ckLobbyHTML();
+    };
+    tick(); S.ckLobbyTimer = setInterval(tick, 4000);
+  }
+
   function ckTap(i) {
     const G = S.ck; if (!G || G.over || G.busy || G.turn !== G.me) return;
     const ms = ckMoves();
@@ -813,7 +998,10 @@
     if (!cand.length) { if (G.steps.length === 0) { G.sel = null; G.selId = null; ckSync(); } return; }
     G.steps.push(i);
     const done = cand.find(m => m.path.length === G.steps.length);
-    if (done && cand.every(m => m.path.length === G.steps.length)) { ckCommit(done); ckSync(); setTimeout(() => { if (S.screen === 'ck' && S.ck === G) render(); }, 280); return; }
+    if (done && cand.every(m => m.path.length === G.steps.length)) {
+      if (G.online) { ckSendMove(done); return; }
+      ckCommit(done); ckSync(); setTimeout(() => { if (S.screen === 'ck' && S.ck === G) render(); }, 280); return;
+    }
     haptic('selectionChanged'); ckSync();
   }
 
@@ -991,7 +1179,7 @@
 
   // First visit inside Telegram: explain the reminders and ask once (again after 3 days, max twice).
   function maybeAskNotify() {
-    if (!initData || store.get('notifyOn', false)) return;
+    if (!initData || store.get('notifyOn', false) || S.screen === 'ck' || S.screen === 'test') return;   // never over a game or a test
     const ask = store.get('notifyAsk', { n: 0, at: 0 });
     if (ask.n >= 2 || Date.now() - ask.at < 3 * 86400000) return;
     store.set('notifyAsk', { n: ask.n + 1, at: Date.now() });
@@ -1053,14 +1241,30 @@
         break;
       }
       case 'review': go('review'); break;
-      case 'ck': stopTimers(); S.ckBoard = null; go('ck'); break;
+      case 'ck': stopTimers(); S.ckBoard = null; S.ckLobby = null; go('ck'); break;
       case 'cklvl': S.ckLevel = b.dataset.l; store.set('ckLevel', S.ckLevel); renderCk(); break;
       case 'ckstart': ckNew(b.dataset.l, b.dataset.c); render(); break;
       case 'ckagain': ckNew(S.ck.level, S.ck.color); render(); break;
       case 'ckcolor': S.ckColor = b.dataset.c; store.set('ckColor', S.ckColor); renderCk(); break;
       case 'cklevels': if (S.ck && !S.ck.over && S.ck.last) { confirmBox(t('ckQuitQ'), ok => { if (ok) { S.ck = null; render(); } }); } else { S.ck = null; render(); } break;
-      case 'ckresign': confirmBox(t('ckResignQ'), ok => { if (ok && S.ck) { S.ck.over = 'lose'; render(); } }); break;
+      case 'ckresign': {
+        const G = S.ck; if (!G) break;
+        if (G.online) {
+          const go2 = async () => { try { const r = await ckApi('ck_resign', { id: G.id }); if (r.game) { if (r.game.status === 'over' && r.game.result === null) { S.ck = null; render(); } else ckOpen(r.game); } } catch (e) { toast(t('ckErrNet')); } };
+          if (G.status === 'waiting') go2(); else confirmBox(t('ckResignQ'), ok => { if (ok) go2(); });
+        } else confirmBox(t('ckResignQ'), ok => { if (ok && S.ck) { S.ck.over = 'lose'; render(); } });
+        break;
+      }
       case 'cksq': ckTap(+b.dataset.i); break;
+      case 'cktab': S.ckTab = b.dataset.t; clearInterval(S.ckLobbyTimer); S.ckLobbyTimer = null; renderCk(); break;
+      case 'ckfriend': ckStartOnline('ck_new', { color: b.dataset.c }); break;
+      case 'ckopen': ckStartOnline('ck_new', { color: 'random', open: true }); break;
+      case 'ckinvite': ckStartOnline('ck_invite', { target: b.dataset.id, color: 'random' }); break;
+      case 'ckjoin': ckStartOnline('ck_join', { id: b.dataset.id }); break;
+      case 'ckresume': if (S.ckLobby && S.ckLobby.mine) ckOpen(S.ckLobby.mine); break;
+      case 'ckshare': ckShare(); break;
+      case 'ckcopy': ckCopy(); break;
+      case 'cknewgame': S.ck = null; S.ckLobby = null; render(); break;
       case 'share': share(); break;
       case 'notify': setNotify(b.dataset.on === '1'); break;
       case 'pick': {
@@ -1098,5 +1302,12 @@
   applyTheme();
   if (tg && tg.onEvent) tg.onEvent('themeChanged', () => { if (S.theme === 'auto') { applyTheme(); render(); } });
   render();
+  (() => {
+    const sp = (tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param) || '';
+    const m = (new URLSearchParams(location.search).get('ck') || (sp.startsWith('ck_') ? sp.slice(3) : '')).match(/^[a-z0-9]{8}$/);
+    if (!m) return;
+    S.ckTab = 'friend'; S.screen = 'ck'; render();
+    if (initData) ckStartOnline('ck_join', { id: m[0] }); else toast(t('ckNeedTg'));
+  })();
   setTimeout(maybeAskNotify, 1200);
 })();
