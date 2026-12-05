@@ -297,6 +297,43 @@ svg{overflow:visible}
 .pet-lie .base{left:3.6px;top:0.0px;width:84.2px;height:42.0px;background-image:url(pets/lie_base.webp);}
 @keyframes petBreathe{50%{transform:scale(1.015,1.03)}}
 @media (prefers-reduced-motion:reduce){.pet{animation:none!important}}
+
+/* checkers */
+.c-ck{--c:var(--orange)}
+.cklv{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:14px}
+.cklv-b{display:flex;flex-direction:column;gap:3px;align-items:flex-start;text-align:left;border:2px solid transparent;background:var(--card);box-shadow:var(--shadow);border-radius:14px;padding:12px 10px;color:var(--ink);min-width:0}
+.cklv-b b{font-size:16px}.cklv-b span{font-size:12.5px;color:var(--muted);line-height:1.3}
+.cklv-b.on{border-color:var(--blue)}
+.ckbar{display:flex;align-items:center;gap:8px;margin:2px 0 10px;flex-wrap:wrap}
+.ckchip{font-size:12.5px;font-weight:700;background:var(--card);box-shadow:var(--shadow);border-radius:999px;padding:4px 10px}
+.ckst{flex:1;font-weight:700;color:var(--muted);min-width:0}.ckst.me{color:var(--blue)}
+.ckcount{display:flex;align-items:center;gap:5px;font-weight:700;font-size:14px}
+.ckdot{width:12px;height:12px;border-radius:50%;display:inline-block}.ckdot.w{background:#f4efe6;box-shadow:inset 0 0 0 1.5px #b8ab95}.ckdot.b{background:#3a2a24}
+.ckwrap{display:flex;justify-content:center;margin-bottom:12px}
+.ckb{position:relative;width:min(100%,440px);aspect-ratio:1;display:grid;grid-template-columns:repeat(8,1fr);grid-template-rows:repeat(8,1fr);border-radius:12px;overflow:hidden;box-shadow:0 0 0 5px #8a5a3b,var(--shadow);touch-action:manipulation;user-select:none;-webkit-user-select:none}
+.cks.l{background:#f1dfc4}.cks.d{background:#b07a52;cursor:pointer}
+.cks.last{background:#c99a5c}
+.cks.tgt{position:relative}.cks.tgt::after{content:"";position:absolute;inset:34%;border-radius:50%;background:rgba(80,200,120,.85);box-shadow:0 0 0 3px rgba(80,200,120,.3)}
+.ckp{position:absolute;width:12.5%;height:12.5%;pointer-events:none;transition:left .26s ease,top .26s ease,opacity .25s,transform .25s}
+.ckp::before{content:"";position:absolute;inset:11%;border-radius:50%}
+.ckp.w::before{background:radial-gradient(circle at 35% 30%,#fffdf8,#e9dfcd 60%,#cbbda3);box-shadow:0 3px 0 #a8987c,0 4px 6px rgba(0,0,0,.35)}
+.ckp.b::before{background:radial-gradient(circle at 35% 30%,#6b5148,#3a2a24 65%,#24180f);box-shadow:0 3px 0 #150d08,0 4px 6px rgba(0,0,0,.4)}
+.ckp.k::after{content:"♛";position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:clamp(14px,5vw,24px);line-height:1}
+.ckp.w.k::after{color:#c08a1e}.ckp.b.k::after{color:#ffd36b}
+.ckp.can::before{box-shadow:0 3px 0 #a8987c,0 0 0 3px rgba(61,123,245,.55),0 4px 6px rgba(0,0,0,.35)}
+.ckp.sel{transform:translateY(-4px) scale(1.06);z-index:2}
+.ckp.sel::before{box-shadow:0 3px 0 #a8987c,0 0 0 4px #3d7bf5,0 8px 12px rgba(0,0,0,.35)}
+.ckp.b.sel::before{box-shadow:0 3px 0 #150d08,0 0 0 4px #ff8a3d,0 8px 12px rgba(0,0,0,.35)}
+.ckp.gone{opacity:0;transform:scale(.4)}
+.ckact{display:flex;gap:8px}.ckact .btn{flex:1}
+.ckact .btn.ghost{background:var(--card);box-shadow:var(--shadow);color:var(--ink)}
+.ckstart{width:100%}
+.ckend{display:flex;flex-direction:column;align-items:center;text-align:center;gap:4px;background:var(--card);box-shadow:var(--shadow);border-radius:16px;padding:14px;margin-bottom:12px}
+.ckend b{font-size:20px}.ckend span{color:var(--muted);font-size:14px}
+.ckend .pet-big{margin-bottom:4px}
+.pet-walkbig{width:110px;height:100px;background:url(pets/walk.webp) 0 0/880px 100px no-repeat;animation:petWalkBig .96s steps(8) infinite}
+@keyframes petWalkBig{to{background-position:-880px 0}}
+@media (prefers-reduced-motion:reduce){.pet-walkbig{animation:none}.ckp{transition:none}}
 </style>
 </head>
 <body>
@@ -305,7 +342,8 @@ svg{overflow:visible}
 </defs></svg>
 <main id="app"></main>
 <script src="gen.js?v=16"></script>
-<script src="i18n.js?v=18"></script>
-<script src="app.js?v=17"></script>
+<script src="i18n.js?v=19"></script>
+<script src="ck.js?v=1"></script>
+<script src="app.js?v=19"></script>
 </body>
 </html>

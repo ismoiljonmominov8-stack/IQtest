@@ -278,6 +278,7 @@
     board: '<svg viewBox="0 0 24 24"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0zM7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4"/></svg>',
     flag: '<svg viewBox="0 0 24 24"><path d="M5 21V4"/><path d="M5 4h11l-2 4 2 4H5"/></svg>',
     map: '<svg viewBox="0 0 24 24"><path d="m3 6 6-2 6 2 6-2v14l-6 2-6-2-6 2z"/><path d="M9 4v14M15 6v14"/></svg>',
+    ck: '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/><circle cx="6" cy="6" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="18" cy="18" r="1.6"/></svg>',
     geo: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.6 4 5.6 4 9s-1.4 6.4-4 9c-2.6-2.6-4-5.6-4-9s1.4-6.4 4-9z"/></svg>',
     go: '<svg viewBox="0 0 24 24" class="chev"><path d="m9 6 6 6-6 6"/></svg>'
   };
@@ -300,6 +301,8 @@
         ${navCard('c-flag', 'intro', 'data-m="flag"', 'flag', t('flag'), t('flagShort'))}
       </div>
       ${navCard('c-map', 'intro', 'data-m="map"', 'map', t('map'), t('mapShort'))}
+      <h2 class="sec">🎮 ${t('games')}</h2>
+      ${navCard('c-ck', 'ck', '', 'ck', t('ck'), t(S.ck && !S.ck.over ? 'ckContinue' : 'ckShort'))}
       <h2 class="sec">${t('practice')}</h2>
       <p class="muted small">${t('practiceMeta')}</p>
       <div class="tiles">${G.TYPES.map(ty => `<button class="tile t-${ty}" data-act="practice" data-t="${ty}"><span class="tic">${typeIcon(ty)}</span><span>${t('t_' + ty)}</span></button>`).join('')}</div>
@@ -325,7 +328,7 @@
     const tw = document.createTreeWalker(app, NodeFilter.SHOW_TEXT, { acceptNode: n => n.nodeValue.trim() && !n.parentElement.closest('.pets,.pet-big') ? 1 : 2 });
     const rg = document.createRange();
     for (let n; (n = tw.nextNode());) { rg.selectNodeContents(n); for (const r of rg.getClientRects()) if (r.width) blocks.push(rel(r)); }
-    app.querySelectorAll('svg,img,input,.timer,.progress,.pet-big,.ic,.tic,.lbl').forEach(el => { if (!el.closest('.pets')) { const r = el.getBoundingClientRect(); if (r.width) blocks.push(rel(r)); } });
+    app.querySelectorAll('svg,img,input,.timer,.progress,.pet-big,.ic,.tic,.lbl,.ckb').forEach(el => { if (!el.closest('.pets')) { const r = el.getBoundingClientRect(); if (r.width) blocks.push(rel(r)); } });
     const free = (x, y, w, h) => !blocks.some(k => x < k.r + 3 && x + w > k.l - 3 && y < k.b + 3 && y + h > k.t - 3);
     // Places to stand: the top edge of any card-like box.
     const anchors = [...app.querySelectorAll('.nav,.tile,.stim,.opt,.score-big,.ltable,.card,.facts li,.rv,.notify,.fb,.check,.prose,.share-big,.btn')]
@@ -634,6 +637,157 @@
     if (S.screen === 'board') renderBoard();
   }
 
+  /* ---------------- Checkers (shashki) vs the computer ---------------- */
+  const CKL = ['easy', 'standard', 'hard'];
+  let ckWorker = null, ckReq = 0;
+  try { ckWorker = new Worker('ck-worker.js?v=1'); } catch (e) { ckWorker = null; }
+  function ckThink(b, turn, level) {
+    // The bot thinks in a background worker; if that is unavailable, on the page itself.
+    return new Promise(resolve => {
+      const id = ++ckReq, local = () => setTimeout(() => resolve(CK.bestMove(b, turn, level)), 30);
+      if (!ckWorker) return local();
+      let done = false;
+      const fail = setTimeout(() => { if (!done) { done = true; ckWorker = null; local(); } }, 6000);
+      const onMsg = e => { if (e.data.id !== id || done) return; done = true; clearTimeout(fail); ckWorker.removeEventListener('message', onMsg); resolve(e.data.m); };
+      ckWorker.addEventListener('message', onMsg);
+      ckWorker.onerror = () => { if (!done) { done = true; clearTimeout(fail); ckWorker = null; local(); } };
+      ckWorker.postMessage({ id, b, t: turn, level });
+    });
+  }
+  if (/[?&]ckdebug/.test(location.search)) window.__ck = () => S.ck;   // for automated tests only
+  function ckNew(level) {
+    const b = CK.initial();
+    S.ck = { level, b, turn: 1, sel: null, steps: [], last: null, quiet: 0, over: null, busy: false,
+      pieces: b.map((v, i) => v ? { id: i, cell: i, v } : null).filter(Boolean) };
+    store.set('ckLevel', level);
+  }
+  const ckMoves = () => CK.moves(S.ck.b, S.ck.turn);
+  function renderCk() {
+    const G = S.ck;
+    if (!G) {
+      const lv = S.ckLevel || store.get('ckLevel') || 'standard';
+      app.innerHTML = `${top(t('ck'))}
+        <p class="lead">${t('ckLead')}</p>
+        <h2 class="sec">${t('ckLevel')}</h2>
+        <div class="cklv">${CKL.map(l => `<button class="cklv-b${l === lv ? ' on' : ''}" data-act="cklvl" data-l="${l}"><b>${t('ck_' + l)}</b><span>${t('ck_' + l + 'D')}</span></button>`).join('')}</div>
+        <button class="btn primary ckstart" data-act="ckstart" data-l="${lv}">${t('ckPlay')}</button>
+        <h2 class="sec">${t('ckRulesT')}</h2>
+        <ol class="rules"><li>${t('ckR1')}</li><li>${t('ckR2')}</li><li>${t('ckR3')}</li><li>${t('ckR4')}</li></ol>
+        <p class="muted small">${t('ckSoon')}</p>`;
+      return;
+    }
+    const caps = n => G.pieces.filter(p => CK.side(p.v) === n).length;
+    let status;
+    if (G.over) status = t(G.over === 'win' ? 'ckWin' : G.over === 'lose' ? 'ckLose' : 'ckDraw');
+    else if (G.turn === 1) status = t(ckMoves().some(m => m.caps.length) ? 'ckMustCap' : 'ckYour');
+    else status = t('ckThinking');
+    app.innerHTML = `${top(t('ck'))}
+      <div class="ckbar"><span class="ckchip">${t('ck_' + G.level)}</span><span class="ckst ${G.turn === 1 && !G.over ? 'me' : ''}">${status}</span>
+        <span class="ckcount"><i class="ckdot w"></i>${caps(1)} <i class="ckdot b"></i>${caps(-1)}</span></div>
+      <div class="ckwrap"><div class="ckb" id="ckb">${ckBoardHTML()}</div></div>
+      ${G.over ? `<div class="ckend ${G.over}"><div class="pet-big" aria-hidden="true"><div class="${G.over === 'win' ? 'pet-walkbig' : 'pet-read'}"></div></div>
+        <b>${status}</b><span>${t(G.over === 'win' ? 'ckWinSub' : G.over === 'lose' ? 'ckLoseSub' : 'ckDrawSub')}</span></div>` : ''}
+      <div class="ckact">
+        ${G.over ? `<button class="btn primary" data-act="ckagain">${t('ckAgain')}</button>` : `<button class="btn ghost" data-act="ckresign">${t('ckResign')}</button>`}
+        <button class="btn ghost" data-act="cklevels">${t('ckChange')}</button>
+      </div>`;
+    if (!G.over && G.turn === -1 && !G.busy) ckBot();
+  }
+  function ckBoardHTML() {
+    const G = S.ck, ms = G.turn === 1 && !G.over && !G.busy ? ckMoves() : [];
+    const movable = new Set(ms.map(m => m.from));
+    const cand = G.sel === null ? [] : ms.filter(m => m.from === G.sel && G.steps.every((c, k) => m.path[k] === c));
+    const targets = new Set(cand.map(m => m.path[G.steps.length]).filter(x => x !== undefined));
+    const lastCells = new Set(G.last ? [G.last.from, ...G.last.path] : []);
+    let sq = '';
+    for (let i = 0; i < 64; i++) {
+      const dark = ((i >> 3) + (i & 7)) % 2 === 1;
+      sq += `<div class="cks ${dark ? 'd' : 'l'}${lastCells.has(i) ? ' last' : ''}${targets.has(i) ? ' tgt' : ''}"${dark ? ` data-act="cksq" data-i="${i}"` : ''}></div>`;
+    }
+    const capNow = new Set(G.sel !== null && cand.length ? cand[0].caps.slice(0, G.steps.length) : []);
+    const pcs = G.pieces.map(p => {
+      const at = p.id === G.selId && G.steps.length ? G.steps[G.steps.length - 1] : p.cell;
+      const cls = ['ckp', p.v > 0 ? 'w' : 'b', Math.abs(p.v) === 2 ? 'k' : '', movable.has(p.cell) && G.sel === null ? 'can' : '', p.cell === G.sel ? 'sel' : '', capNow.has(p.cell) ? 'gone' : ''].filter(Boolean).join(' ');
+      return `<div class="${cls}" data-pid="${p.id}" style="left:${(at & 7) * 12.5}%;top:${(at >> 3) * 12.5}%"></div>`;
+    }).join('');
+    return sq + pcs;
+  }
+  function ckSync() {   // redraw the board only, so pieces glide instead of jumping
+    const el = document.getElementById('ckb');
+    if (!el) return render();
+    const G = S.ck, ms = G.turn === 1 && !G.over && !G.busy ? ckMoves() : [];
+    const html = ckBoardHTML();
+    const tmp = document.createElement('div'); tmp.innerHTML = html;
+    // squares: replace classes in place
+    const newSq = tmp.querySelectorAll('.cks'), oldSq = el.querySelectorAll('.cks');
+    newSq.forEach((n, i) => { oldSq[i].className = n.className; });
+    // pieces: move existing elements (CSS transition does the glide), drop captured ones
+    const keep = new Set();
+    tmp.querySelectorAll('.ckp').forEach(n => {
+      keep.add(n.dataset.pid);
+      let o = el.querySelector(`.ckp[data-pid="${n.dataset.pid}"]`);
+      if (!o) { el.appendChild(n.cloneNode()); return; }
+      o.className = n.className; o.style.left = n.style.left; o.style.top = n.style.top;
+    });
+    el.querySelectorAll('.ckp').forEach(o => { if (!keep.has(o.dataset.pid)) { o.classList.add('gone'); setTimeout(() => o.remove(), 260); } });
+    void ms;
+  }
+  function ckCommit(m) {
+    const G = S.ck, wasMan = Math.abs(G.b[m.from]) === 1;
+    G.b = CK.apply(G.b, m);
+    const p = G.pieces.find(x => x.cell === m.from);
+    G.pieces = G.pieces.filter(x => !m.caps.includes(x.cell));
+    p.cell = m.to; p.v = G.b[m.to];
+    G.last = m; G.sel = null; G.selId = null; G.steps = [];
+    G.quiet = (m.caps.length || wasMan) ? 0 : G.quiet + 1;
+    G.turn = -G.turn;
+    haptic('impactOccurred', m.caps.length ? 'medium' : 'light');
+    if (!CK.moves(G.b, G.turn).length) G.over = G.turn === 1 ? 'lose' : 'win';
+    else if (G.quiet >= 30) G.over = 'draw';   // 15 moves each with only kings moving and nothing taken
+    if (G.over) { haptic('notificationOccurred', G.over === 'win' ? 'success' : 'warning'); setTimeout(() => { if (S.screen === 'ck') render(); }, 450); }
+  }
+  async function ckBot() {
+    const G = S.ck; G.busy = true;
+    const [m] = await Promise.all([ckThink(G.b.slice(), -1, G.level), new Promise(r => setTimeout(r, 450))]);
+    if (S.ck !== G || G.over || !m) { if (S.ck === G) G.busy = false; return; }
+    // show the bot's move step by step
+    const p = G.pieces.find(x => x.cell === m.from);
+    G.sel = m.from; G.selId = p.id; G.steps = [];
+    for (let k = 0; k < m.path.length; k++) {
+      G.steps.push(m.path[k]);
+      if (S.screen === 'ck' && S.ck === G) ckSyncBot(m, k);
+      await new Promise(r => setTimeout(r, 300));
+    }
+    if (S.ck !== G) return;
+    ckCommit(m); G.busy = false;
+    if (S.screen === 'ck') { if (G.over) return; render(); }
+  }
+  function ckSyncBot(m, k) {
+    const el = document.getElementById('ckb'); if (!el) return;
+    const G = S.ck, p = G.pieces.find(x => x.id === G.selId), at = m.path[k];
+    const o = el.querySelector(`.ckp[data-pid="${p.id}"]`);
+    if (o) { o.style.left = (at & 7) * 12.5 + '%'; o.style.top = (at >> 3) * 12.5 + '%'; o.classList.add('sel'); }
+    const capCell = m.caps[k];
+    if (capCell !== undefined) { const c = G.pieces.find(x => x.cell === capCell); const co = c && el.querySelector(`.ckp[data-pid="${c.id}"]`); if (co) co.classList.add('gone'); }
+  }
+  function ckTap(i) {
+    const G = S.ck; if (!G || G.over || G.busy || G.turn !== 1) return;
+    const ms = ckMoves();
+    const own = CK.side(G.b[i]) === 1;
+    if (own && G.steps.length === 0) {
+      if (!ms.some(m => m.from === i)) { toast(t(ms.some(m => m.caps.length) ? 'ckMustCapT' : 'ckNoMove')); return; }
+      G.sel = G.sel === i ? null : i; G.selId = G.sel === null ? null : G.pieces.find(x => x.cell === i).id; G.steps = [];
+      haptic('selectionChanged'); ckSync(); return;
+    }
+    if (G.sel === null) return;
+    const cand = ms.filter(m => m.from === G.sel && G.steps.every((c, k) => m.path[k] === c) && m.path[G.steps.length] === i);
+    if (!cand.length) { if (G.steps.length === 0) { G.sel = null; G.selId = null; ckSync(); } return; }
+    G.steps.push(i);
+    const done = cand.find(m => m.path.length === G.steps.length);
+    if (done && cand.every(m => m.path.length === G.steps.length)) { ckCommit(done); ckSync(); setTimeout(() => { if (S.screen === 'ck' && S.ck === G) render(); }, 280); return; }
+    haptic('selectionChanged'); ckSync();
+  }
+
   function renderAbout() {
     app.innerHTML = `
       ${top(t('guide'))}
@@ -648,7 +802,7 @@
 
   function render() {
     if (tg && tg.BackButton) { if (S.screen === 'menu') tg.BackButton.hide(); else tg.BackButton.show(); }
-    ({ menu: renderMenu, intro: renderIntro, test: renderTest, result: renderResult, review: renderReview, about: renderAbout, board: renderBoard })[S.screen]();
+    ({ menu: renderMenu, intro: renderIntro, test: renderTest, result: renderResult, review: renderReview, about: renderAbout, board: renderBoard, ck: renderCk })[S.screen]();
     window.scrollTo(0, 0);
   }
 
@@ -870,6 +1024,13 @@
         break;
       }
       case 'review': go('review'); break;
+      case 'ck': stopTimers(); go('ck'); break;
+      case 'cklvl': S.ckLevel = b.dataset.l; store.set('ckLevel', S.ckLevel); renderCk(); break;
+      case 'ckstart': ckNew(b.dataset.l); render(); break;
+      case 'ckagain': ckNew(S.ck.level); render(); break;
+      case 'cklevels': if (S.ck && !S.ck.over && S.ck.last) { confirmBox(t('ckQuitQ'), ok => { if (ok) { S.ck = null; render(); } }); } else { S.ck = null; render(); } break;
+      case 'ckresign': confirmBox(t('ckResignQ'), ok => { if (ok && S.ck) { S.ck.over = 'lose'; render(); } }); break;
+      case 'cksq': ckTap(+b.dataset.i); break;
       case 'share': share(); break;
       case 'notify': setNotify(b.dataset.on === '1'); break;
       case 'pick': {
