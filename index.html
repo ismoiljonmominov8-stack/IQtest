@@ -342,6 +342,32 @@ svg{overflow:visible}
 .cktabs{grid-template-columns:repeat(3,minmax(0,1fr))!important;margin-bottom:6px}
 .ckhow{margin:6px 0 2px;line-height:1.45}
 .ckwait{display:flex;flex-direction:column;align-items:center;text-align:center;gap:6px;background:var(--card);box-shadow:var(--shadow);border-radius:16px;padding:18px 16px;margin:6px 0 12px}
+.ckconn{display:flex;flex-direction:column;align-items:center;text-align:center;gap:6px;background:var(--card);box-shadow:var(--shadow);border-radius:18px;padding:22px 16px 20px;margin:6px 0 12px}
+.ckc-row{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;max-width:340px;margin-bottom:10px}
+.ckc-p{display:flex;flex-direction:column;align-items:center;gap:6px;flex:none;width:84px;min-width:0}
+.ckc-p small{font-size:13px;color:var(--muted);font-weight:600;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ckc-av{width:62px;height:62px;border-radius:50%;display:grid;place-items:center;background:color-mix(in srgb,var(--accent) 10%,var(--card));box-shadow:0 0 0 3px var(--accent)}
+.ckc-av.q{box-shadow:none;border:3px dashed color-mix(in srgb,var(--muted) 60%,transparent);color:var(--muted);font:700 26px/1 sans-serif;animation:ckqpulse 1.6s ease-in-out infinite}
+.ckdot.big{width:36px;height:36px;box-shadow:inset 0 0 0 3px #b8ab95,0 2px 4px rgba(0,0,0,.18)}.ckdot.big.b{box-shadow:inset 0 0 0 3px #8c7a70,0 2px 4px rgba(0,0,0,.25)}
+.ckc-line{position:relative;flex:1;min-width:60px;height:22px;display:flex;align-items:center;justify-content:space-around;margin-bottom:24px}
+.ckc-line::before{content:"";position:absolute;left:0;right:0;top:50%;border-top:2px dashed color-mix(in srgb,var(--muted) 45%,transparent)}
+.ckc-line i{position:relative;width:9px;height:9px;border-radius:50%;background:var(--accent);opacity:.25;animation:ckflow 1.2s ease-in-out infinite}
+.ckc-line i:nth-child(2){animation-delay:.2s}.ckc-line i:nth-child(3){animation-delay:.4s}
+.ckc-line b{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:30px;height:30px;border-radius:50%;background:var(--green);color:#fff;display:grid;place-items:center;font-size:17px}
+.ckc-line b:empty{display:none}
+.ckconn.ok .ckc-line::before{border-top:3px solid var(--green)}.ckconn.ok .ckc-line i{display:none}
+.ckconn.ok .ckc-av{box-shadow:0 0 0 3px var(--green);animation:ckpop .45s ease-out}
+.ckconn.ok .ckc-t{color:var(--green)}
+.ckc-t{font-size:20px}.ckc-s{color:var(--muted);font-size:14.5px;line-height:1.4;max-width:320px}
+@keyframes ckflow{0%,100%{opacity:.2;transform:scale(.8)}50%{opacity:1;transform:scale(1.15)}}
+@keyframes ckqpulse{0%,100%{opacity:.55}50%{opacity:1}}
+@keyframes ckpop{0%{transform:scale(.7)}70%{transform:scale(1.08)}100%{transform:scale(1)}}
+@media (prefers-reduced-motion:reduce){.ckc-line i,.ckc-av.q,.ckconn.ok .ckc-av{animation:none;opacity:1}}
+.cksteps{list-style:none;padding:0;margin:0 0 14px;display:flex;flex-direction:column;gap:10px}
+.cksteps li{display:flex;align-items:flex-start;gap:12px;background:var(--card);box-shadow:var(--shadow);border-radius:14px;padding:12px 14px;font-size:15px;line-height:1.4}
+.cksteps li b{flex:none;width:26px;height:26px;border-radius:50%;background:var(--accent);color:var(--accent-ink);display:grid;place-items:center;font-size:14px}
+.cksteps li span{min-width:0;padding-top:2px}
+.btn.ckcopy1{display:block;width:100%;margin-top:10px}
 .ckwait b{font-size:19px}.ckwait span{color:var(--muted);font-size:14.5px;line-height:1.4}
 .ckwait .ckme2{display:inline-flex;align-items:center;gap:6px;color:var(--ink);font-weight:700}
 .cklink{display:flex;gap:8px;align-items:center;margin:10px 0 12px}
@@ -375,8 +401,8 @@ svg{overflow:visible}
 </defs></svg>
 <main id="app"></main>
 <script src="gen.js?v=16"></script>
-<script src="i18n.js?v=22"></script>
+<script src="i18n.js?v=23"></script>
 <script src="ck.js?v=1"></script>
-<script src="app.js?v=22"></script>
+<script src="app.js?v=23"></script>
 </body>
 </html>

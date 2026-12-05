@@ -665,6 +665,8 @@
   const ckMoves = () => CK.moves(S.ck.b, S.ck.turn);
   const ckView = c => (S.ck && S.ck.me === -1 ? 63 - c : c);   // board cell <-> screen position (same in both directions)
   function renderCk() {
+    if (S.ckConn && S.ckConn.step !== 'ok' && !S.ckWaitingReq) S.ckConn = null;   // left mid-request: don't get stuck
+    if (S.ckConn) { renderCkConn(); if (S.ck && S.ck.online && !S.ck.over && S.ckConn.step === 'ok') ckPoll(); return; }
     const G = S.ck;
     if (!G) {
       const lv = S.ckLevel || store.get('ckLevel') || 'standard';
@@ -819,7 +821,31 @@
   }
   /* ---- playing against real people (friend link, lobby) ---- */
   const ckApi = (action, extra) => api(action, Object.assign({ lang: S.lang, show: !!S.showName }, extra || {}));
-  const ckLink = id => `https://t.me/IQvsAIbot?start=ck_${id}`;
+  // Opens the Mini App itself (BotFather: Main Mini App), straight into this game.
+  const ckLink = id => `https://t.me/IQvsAIbot?startapp=ck_${id}`;
+  // Connecting screen between the two players: 'make' (creating), 'join' (joining), 'ok' (both in).
+  function ckConn(step, name) {
+    clearTimeout(S.ckConnT);
+    S.ckConn = step ? { step, name: name || '', at: Date.now() } : null;
+    if (step === 'ok') S.ckConnT = setTimeout(() => { S.ckConn = null; if (S.screen === 'ck') render(); }, 1700);
+    if (S.screen === 'ck') render();
+  }
+  function renderCkConn() {
+    const C = S.ckConn, G = S.ck, ok = C.step === 'ok';
+    const myCol = G && G.me ? (G.me === 1 ? 'w' : 'b') : C.step === 'make' && S.ckMakeColor !== 'random' ? (S.ckMakeColor === 'black' ? 'b' : 'w') : 'r';
+    const oppCol = myCol === 'w' ? 'b' : myCol === 'b' ? 'w' : 'r';
+    const title = t(ok ? 'ckConnOk' : C.step === 'join' ? 'ckConnJoin' : 'ckConnMake');
+    const sub = ok ? t('ckConnOkSub', { n: esc(C.name || '—') }) : t('ckConnSub');
+    app.innerHTML = `${top(t('ck'))}
+      <div class="ckconn${ok ? ' ok' : ''}" role="status" aria-live="polite">
+        <div class="ckc-row">
+          <div class="ckc-p"><span class="ckc-av"><i class="ckdot big ${myCol}"></i></span><small>${t('ckYou')}</small></div>
+          <div class="ckc-line" aria-hidden="true"><i></i><i></i><i></i><b>${ok ? '✓' : ''}</b></div>
+          <div class="ckc-p"><span class="ckc-av${ok ? '' : ' q'}">${ok ? `<i class="ckdot big ${oppCol}"></i>` : '?'}</span><small>${ok ? esc(C.name || '—') : t('ckFriendWord')}</small></div>
+        </div>
+        <b class="ckc-t">${title}</b><span class="ckc-s">${sub}</span>
+      </div>`;
+  }
   function ckFromServer(v) {
     const over = v.status !== 'over' ? null : v.result === null ? 'cancel' : v.result === 0 ? 'draw' : v.result === v.me ? 'win' : 'lose';
     return { online: true, id: v.id, version: v.version, me: v.me, b: v.board, turn: v.turn, last: v.last, plies: v.plies,
@@ -835,24 +861,42 @@
   const ckErr = e => toast(t(e === 'taken' ? 'ckErrTaken' : e === 'ended' ? 'ckErrEnded' : e === 'not_found' ? 'ckErrNotFound' : e === 'offline' ? 'ckErrOffline' : e === 'busy' ? 'ckErrBusy' : 'ckErrNet'));
   async function ckStartOnline(kind, extra) {
     if (S.ckWaitingReq) return; S.ckWaitingReq = true;
-    try {
-      const r = await ckApi(kind, extra);
-      if (r.error && !r.game) ckErr(r.error);
-      else { if (r.error === 'busy') toast(t('ckErrBusy')); ckOpen(r.game); }
-    } catch (e) { ckErr(e.code); }
+    const joining = kind === 'ck_join';
+    S.ckMakeColor = (extra && extra.color) || 'random';
+    S.ck = null; S.screen = 'ck'; ckConn(joining ? 'join' : 'make');
+    const t0 = Date.now();
+    let r = null, err = null;
+    try { r = await ckApi(kind, extra); if (r.error && !r.game) err = r.error; } catch (e) { err = e.code || 'net'; }
+    await new Promise(x => setTimeout(x, Math.max(0, 900 - (Date.now() - t0))));   // no flicker on fast networks
     S.ckWaitingReq = false;
+    if (err) { ckConn(null); ckErr(err); return; }
+    if (r.error === 'busy') toast(t('ckErrBusy'));
+    const v = r.game;
+    S.ck = ckFromServer(v);
+    if (v.status === 'active' && !S.ck.over && (joining || r.error !== 'busy') && v.plies === 0) {
+      haptic('notificationOccurred', 'success');
+      ckConn('ok', v.opp && v.opp.name);
+    } else { ckConn(null); ckOpen(v); }
   }
   function renderCkWait() {
-    const G = S.ck, link = ckLink(G.id);
+    const G = S.ck, myCol = G.me === 1 ? 'w' : 'b';
     app.innerHTML = `${top(t('ck'))}
-      <div class="ckwait">
-        <div class="pet-big" aria-hidden="true"><div class="pet-read"></div></div>
-        <b>${t(G.open ? 'ckWaitOpen' : 'ckWaitFriend')}</b>
-        <span>${t(G.open ? 'ckWaitOpenSub' : 'ckWaitFriendSub')}</span>
-        <span class="ckme2"><i class="ckdot ${G.me === 1 ? 'w' : 'b'}"></i>${t(G.me === 1 ? 'ckc_white' : 'ckc_black')}</span>
+      <div class="ckconn wait" role="status">
+        <div class="ckc-row">
+          <div class="ckc-p"><span class="ckc-av"><i class="ckdot big ${myCol}"></i></span><small>${t('ckYou')} · ${t(G.me === 1 ? 'ckc_white' : 'ckc_black')}</small></div>
+          <div class="ckc-line" aria-hidden="true"><i></i><i></i><i></i></div>
+          <div class="ckc-p"><span class="ckc-av q">?</span><small>${t(G.open ? 'ckOppWord' : 'ckFriendWord')}</small></div>
+        </div>
+        <b class="ckc-t">${t(G.open ? 'ckWaitOpen' : 'ckWaitFriend')}</b>
+        ${G.open ? `<span class="ckc-s">${t('ckWaitOpenSub')}</span>` : ''}
       </div>
-      ${G.open ? '' : `<button class="btn share-big" data-act="ckshare"><span class="sb-ic" aria-hidden="true">🔗</span><span>${t('ckShareBtn')}</span></button>
-      <div class="cklink"><code>${esc(link)}</code><button class="btn ghost" data-act="ckcopy">${t('ckCopy')}</button></div>`}
+      ${G.open ? '' : `<ol class="cksteps">
+          <li><b>1</b><span>${t('ckStep1')}</span></li>
+          <li><b>2</b><span>${t('ckStep2')}</span></li>
+          <li><b>3</b><span>${t('ckStep3')}</span></li>
+        </ol>
+        <button class="btn share-big" data-act="ckshare"><span class="sb-ic" aria-hidden="true">📨</span><span>${t('ckShareBtn')}</span></button>
+        <button class="btn ghost ckcopy1" data-act="ckcopy">🔗 ${t('ckCopyLink')}</button>`}
       <div class="ckact"><button class="btn ghost" data-act="ckresign">${t('ckCancelWait')}</button></div>`;
   }
   function ckShare() {
@@ -926,7 +970,7 @@
       haptic('notificationOccurred', N.over === 'win' ? 'success' : 'warning');
       S.ckBoard = null;
     }
-    if (wasWaiting && v.status === 'active') haptic('notificationOccurred', 'success');
+    if (wasWaiting && v.status === 'active' && !N.over) { haptic('notificationOccurred', 'success'); ckConn('ok', N.opp && N.opp.name); return; }
     if (S.screen === 'ck') render();
   }
   async function ckSendMove(m) {
@@ -1306,8 +1350,8 @@
     const sp = (tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param) || '';
     const m = (new URLSearchParams(location.search).get('ck') || (sp.startsWith('ck_') ? sp.slice(3) : '')).match(/^[a-z0-9]{8}$/);
     if (!m) return;
-    S.ckTab = 'friend'; S.screen = 'ck'; render();
-    if (initData) ckStartOnline('ck_join', { id: m[0] }); else toast(t('ckNeedTg'));
+    S.ckTab = 'friend'; S.screen = 'ck';
+    if (initData) ckStartOnline('ck_join', { id: m[0] }); else { render(); toast(t('ckNeedTg')); }
   })();
   setTimeout(maybeAskNotify, 1200);
 })();
