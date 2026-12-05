@@ -243,7 +243,7 @@
 
   /* ---------------- Screens ---------------- */
   /* ---------- Theme: auto (Telegram) / light / dark ---------- */
-  const THEME_BG = { light: '#f5f6fa', dark: '#0f1218' };
+  const THEME_BG = { light: '#f4f1fc', dark: '#15122a' };
   function systemDark() {
     if (tg && tg.colorScheme) return tg.colorScheme === 'dark';
     return !!(window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
@@ -280,33 +280,75 @@
     map: '<svg viewBox="0 0 24 24"><path d="m3 6 6-2 6 2 6-2v14l-6 2-6-2-6 2z"/><path d="M9 4v14M15 6v14"/></svg>',
     ck: '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/><circle cx="6" cy="6" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="18" cy="18" r="1.6"/></svg>',
     geo: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.6 4 5.6 4 9s-1.4 6.4-4 9c-2.6-2.6-4-5.6-4-9s1.4-6.4 4-9z"/></svg>',
-    go: '<svg viewBox="0 0 24 24" class="chev"><path d="m9 6 6 6-6 6"/></svg>'
+    go: '<svg viewBox="0 0 24 24" class="chev"><path d="m9 6 6 6-6 6"/></svg>',
+    home: '<svg viewBox="0 0 24 24"><path d="M3.5 11 12 4l8.5 7"/><path d="M6 9.5V20h4.5v-5.5h3V20H18V9.5"/></svg>',
+    pen: '<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></svg>',
+    drill: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.2"/><path d="M12 1.5v4M12 18.5v4M1.5 12h4M18.5 12h4"/></svg>'
   };
+  const SPARK = '<svg viewBox="0 0 24 24"><path d="M12 1c.9 5.6 4.4 9.1 10 10-5.6.9-9.1 4.4-10 10-.9-5.6-4.4-9.1-10-10C7.6 10.1 11.1 6.6 12 1z"/></svg>';
+  // Bottom tab bar on the main screens (lives outside #app, so the characters never stand on it).
+  const BNAV = [['menu', 'home', 'tabHome'], ['test', 'pen', 'tabTest'], ['board', 'board', 'tabRank'], ['ck', 'ck', 'ck']];
+  function bottomNav() {
+    let el = document.getElementById('bnav');
+    if (!el) {
+      el = document.createElement('nav'); el.id = 'bnav'; document.body.appendChild(el);
+      el.addEventListener('click', e => {
+        const b = e.target.closest('[data-k]'); if (!b) return;
+        const k = b.dataset.k; haptic('selectionChanged'); stopTimers();
+        if (k === 'menu') go('menu');
+        else if (k === 'test') { S.mode = 'full'; go('intro'); }
+        else if (k === 'board') { S.board = null; S.boardErr = false; go('board'); }
+        else { S.ckBoard = null; S.ckLobby = null; go('ck'); }
+      });
+    }
+    const on = S.screen === 'menu' || S.screen === 'board' || S.screen === 'drill' || S.screen === 'about' || (S.screen === 'ck' && !S.ck && !S.ckConn);
+    document.body.classList.toggle('has-bnav', on);
+    el.hidden = !on;
+    if (!on) return;
+    const cur = S.screen === 'drill' ? 'test' : S.screen;
+    el.innerHTML = BNAV.map(([k, ic, lb]) => `<button class="${cur === k ? 'on' : ''}" data-k="${k}"${cur === k ? ' aria-current="page"' : ''}><span class="bi">${ICON[ic]}</span><span class="bl">${t(lb)}</span></button>`).join('');
+  }
   const navCard = (cls, act, extra, icon, title, meta) =>
     `<button class="nav ${cls}" data-act="${act}" ${extra}><span class="ic">${ICON[icon]}</span><span class="tx"><span class="ct">${title}</span><span class="cm">${meta}</span></span>${ICON.go}</button>`;
 
   function renderMenu() {
+    const pill = (cls, act, extra, icon, title, meta) => navCard('pill ' + cls, act, extra, icon, title, meta);
     app.innerHTML = `
-      <header class="top"><h1>${t('title')}</h1>${themeBtn()}${langSwitch()}</header>
+      <header class="top home"><span class="brand"><span class="brand-pet" aria-hidden="true"></span><b>Genius Test</b></span><div class="hctl">${langSwitch()}${themeBtn()}</div></header>
+      <h1 class="big">${t('title')}</h1>
       <p class="lead">${t('lead')}</p>
-      ${navCard('c-guide', 'about', '', 'guide', t('guide'), t('guideMeta'))}
-      ${navCard('c-full hero-btn', 'intro', 'data-m="full"', 'full', t('full'), t('fullMeta'))}
-      <div class="pair">
-        ${navCard('c-quick', 'intro', 'data-m="quick"', 'quick', t('quick'), t('quickShort'))}
-        ${navCard('c-board', 'board', '', 'board', t('board'), t('boardShort'))}
+      <button class="hero2" data-act="intro" data-m="full">
+        <span class="hic">${ICON.full}</span>
+        <span class="tx"><span class="ct">${t('full')}</span><span class="cm">${t('fullMeta')}</span></span>
+        <span class="hgo">${ICON.go}</span>
+        <i class="spk k1" aria-hidden="true">${SPARK}</i><i class="spk k2" aria-hidden="true">${SPARK}</i><i class="spk k3" aria-hidden="true">${SPARK}</i>
+      </button>
+      <div class="plist">
+        ${pill('c-guide', 'about', '', 'guide', t('guide'), t('guideMeta'))}
+        ${pill('c-quick', 'intro', 'data-m="quick"', 'quick', t('quick'), t('quickShort'))}
+        ${pill('c-board', 'board', '', 'board', t('board'), t('boardShort'))}
       </div>
       <h2 class="sec">${t('geoSection')}</h2>
-      <div class="pair">
-        ${navCard('c-geo', 'intro', 'data-m="geo"', 'geo', t('geo'), t('geoShort'))}
-        ${navCard('c-flag', 'intro', 'data-m="flag"', 'flag', t('flag'), t('flagShort'))}
+      <div class="plist">
+        ${pill('c-geo', 'intro', 'data-m="geo"', 'geo', t('geo'), t('geoShort'))}
+        ${pill('c-flag', 'intro', 'data-m="flag"', 'flag', t('flag'), t('flagShort'))}
+        ${pill('c-map', 'intro', 'data-m="map"', 'map', t('map'), t('mapShort'))}
       </div>
-      ${navCard('c-map', 'intro', 'data-m="map"', 'map', t('map'), t('mapShort'))}
       <h2 class="sec">🎮 ${t('games')}</h2>
-      ${navCard('c-ck', 'ck', '', 'ck', t('ck'), t(S.ck && !S.ck.over ? 'ckContinue' : 'ckShort'))}
-      <h2 class="sec">${t('practice')}</h2>
-      <p class="muted small">${t('practiceMeta')}</p>
-      <div class="tiles">${G.TYPES.map(ty => `<button class="tile t-${ty}" data-act="practice" data-t="${ty}"><span class="tic">${typeIcon(ty)}</span><span>${t('t_' + ty)}</span></button>`).join('')}</div>
+      <div class="plist">
+        ${pill('c-ck', 'ck', '', 'ck', t('ck'), t(S.ck && !S.ck.over ? 'ckContinue' : 'ckShort'))}
+      </div>
+      <h2 class="sec">🎯 ${t('practice')}</h2>
+      <div class="plist">
+        ${pill('c-drill', 'drill', '', 'drill', t('practice'), t('practiceMeta'))}
+      </div>
       <footer class="foot"><span class="muted small">${t('disclaimer')}</span></footer>`;
+  }
+  // Practice: pick a question type.
+  function renderDrill() {
+    app.innerHTML = `${top(t('practice'))}
+      <p class="lead">${t('practiceMeta')}</p>
+      <div class="tiles">${G.TYPES.map(ty => `<button class="tile t-${ty}" data-act="practice" data-t="${ty}"><span class="tic">${typeIcon(ty)}</span><span>${t('t_' + ty)}</span></button>`).join('')}</div>`;
   }
 
   /* ---- Little characters on every screen (decor only: never over words, icons or pictures, never block taps) ---- */
@@ -328,10 +370,10 @@
     const tw = document.createTreeWalker(app, NodeFilter.SHOW_TEXT, { acceptNode: n => n.nodeValue.trim() && !n.parentElement.closest('.pets,.pet-big') ? 1 : 2 });
     const rg = document.createRange();
     for (let n; (n = tw.nextNode());) { rg.selectNodeContents(n); for (const r of rg.getClientRects()) if (r.width) blocks.push(rel(r)); }
-    app.querySelectorAll('svg,img,input,.timer,.progress,.pet-big,.ic,.tic,.lbl,.ckb').forEach(el => { if (!el.closest('.pets')) { const r = el.getBoundingClientRect(); if (r.width) blocks.push(rel(r)); } });
+    app.querySelectorAll('svg,img,input,.timer,.progress,.pet-big,.ic,.tic,.lbl,.ckb,.brand-pet,.hic,.hgo').forEach(el => { if (!el.closest('.pets')) { const r = el.getBoundingClientRect(); if (r.width) blocks.push(rel(r)); } });
     const free = (x, y, w, h) => !blocks.some(k => x < k.r + 3 && x + w > k.l - 3 && y < k.b + 3 && y + h > k.t - 3);
     // Places to stand: the top edge of any card-like box.
-    const anchors = [...app.querySelectorAll('.nav,.tile,.stim,.opt,.score-big,.ltable,.card,.facts li,.rv,.notify,.fb,.check,.prose,.share-big,.btn')]
+    const anchors = [...app.querySelectorAll('.nav,.hero2,.tile,.stim,.opt,.score-big,.ltable,.card,.facts li,.rv,.notify,.fb,.check,.prose,.share-big,.btn')]
       .filter(el => !el.closest('.pets') && el.offsetWidth >= 110 && el.offsetHeight >= 34)
       .map(el => rel(el.getBoundingClientRect()));
     if (!anchors.length) return;
@@ -1063,7 +1105,8 @@
 
   function render() {
     if (tg && tg.BackButton) { if (S.screen === 'menu') tg.BackButton.hide(); else tg.BackButton.show(); }
-    ({ menu: renderMenu, intro: renderIntro, test: renderTest, result: renderResult, review: renderReview, about: renderAbout, board: renderBoard, ck: renderCk })[S.screen]();
+    ({ menu: renderMenu, intro: renderIntro, test: renderTest, result: renderResult, review: renderReview, about: renderAbout, board: renderBoard, ck: renderCk, drill: renderDrill })[S.screen]();
+    bottomNav();
     window.scrollTo(0, 0);
   }
 
@@ -1271,6 +1314,7 @@
       case 'start': startTest(); break;
       case 'practice': startPractice(b.dataset.t); break;
       case 'about': go('about'); break;
+      case 'drill': stopTimers(); go('drill'); break;
       case 'menu': stopTimers(); go('menu'); break;
       case 'back': goBack(); break;
       case 'board': stopTimers(); S.board = null; S.boardErr = false; go('board'); break;
