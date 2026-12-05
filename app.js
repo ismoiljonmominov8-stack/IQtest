@@ -301,7 +301,54 @@
       <p class="muted small">${t('practiceMeta')}</p>
       <div class="tiles">${G.TYPES.map(ty => `<button class="tile t-${ty}" data-act="practice" data-t="${ty}"><span class="tic">${typeIcon(ty)}</span><span>${t('t_' + ty)}</span></button>`).join('')}</div>
       <footer class="foot"><span class="muted small">${t('disclaimer')}</span></footer>`;
+    requestAnimationFrame(pets);
   }
+
+  /* ---- Little characters living on the menu cards (decor only, never block taps) ---- */
+  const PET = { walk: { w: 44, h: 40 }, read: { w: 47, h: 40 }, lie: { w: 70, h: 32 } };
+  function pets() {
+    if (S.screen !== 'menu' || !app.querySelector('.c-guide')) return;
+    app.querySelector('.pets')?.remove();
+    const layer = document.createElement('div');
+    layer.className = 'pets'; layer.setAttribute('aria-hidden', 'true');
+    app.appendChild(layer);
+    const base = app.getBoundingClientRect();
+    const box = el => { const r = el.getBoundingClientRect(); return { l: r.left - base.left, r: r.right - base.left, t: r.top - base.top }; };
+    const add = (kind, x, top) => {
+      const d = document.createElement('div');
+      d.className = 'pet pet-' + kind;
+      d.style.left = x + 'px'; d.style.top = (top - PET[kind].h + 3) + 'px';
+      layer.appendChild(d); return d;
+    };
+    const guide = app.querySelector('.c-guide'), board = app.querySelector('.c-board'), geoRow = app.querySelector('.c-geo')?.parentElement;
+    // reading on the guide card, right corner
+    const g = box(guide); add('read', g.r - PET.read.w - 22, g.t);
+    // lying on the ranking card, right corner
+    if (board) { const b = box(board); add('lie', b.r - PET.lie.w - 12, b.t); }
+    // walking back and forth along the geography row, never over the section title
+    const row = geoRow || app.querySelector('.pair');
+    const p = box(row), h2 = row.previousElementSibling;
+    let min = p.l + 6;
+    if (h2 && h2.tagName === 'H2') { const rg = document.createRange(); rg.selectNodeContents(h2); min = Math.max(min, rg.getBoundingClientRect().right - base.left + 10); }
+    const max = p.r - PET.walk.w - 6;
+    const w = add('walk', min, p.t);
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    let x = min + Math.random() * (max - min), dir = Math.random() < .5 ? 1 : -1, last = 0, pause = 0;
+    const step = now => {
+      if (!w.isConnected) return;
+      const dt = Math.min(64, now - (last || now)); last = now;
+      if (pause > 0) { pause -= dt; if (pause <= 0) w.classList.remove('rest'); }
+      else {
+        x += dir * dt * 0.022;
+        if (x >= max || x <= min) { x = Math.max(min, Math.min(max, x)); dir = -dir; pause = 1200 + Math.random() * 1800; w.classList.add('rest'); }
+      }
+      w.style.transform = `translateX(${(x - min).toFixed(1)}px)` + (dir < 0 ? ' scaleX(-1)' : '');
+      requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }
+  let petResize;
+  addEventListener('resize', () => { clearTimeout(petResize); petResize = setTimeout(pets, 200); });
 
   function renderIntro() {
     const geo = isQuizMode(S.mode);

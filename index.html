@@ -268,6 +268,18 @@ svg{overflow:visible}
 .toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:30;background:var(--ink);color:var(--bg);padding:12px 16px;border-radius:12px;font-size:15px;max-width:calc(100% - 32px);text-align:center}
 @media (max-width:360px){.hero{grid-template-columns:110px minmax(0,1fr)}.lead{font-size:15px}.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (prefers-reduced-motion:reduce){*{animation-duration:0s!important;transition:none!important}}
+
+/* menu characters */
+#app{position:relative}
+.pets{position:absolute;inset:0;pointer-events:none;z-index:3;overflow:hidden}
+.pet{position:absolute;background-repeat:no-repeat;filter:drop-shadow(0 2px 2px rgba(0,0,0,.18))}
+.pet-walk{width:44px;height:40px;background-image:url(pets/walk.webp);background-size:352px 40px;animation:petWalk .96s steps(8) infinite;will-change:transform}
+.pet-walk.rest{animation-play-state:paused}
+@keyframes petWalk{to{background-position:-352px 0}}
+.pet-read{width:47px;height:40px;background-image:url(pets/read.webp);background-size:100% 100%;transform-origin:50% 100%;animation:petBreathe 3.4s ease-in-out infinite}
+.pet-lie{width:70px;height:32px;background-image:url(pets/lie.webp);background-size:100% 100%;transform-origin:50% 100%;animation:petBreathe 4s ease-in-out infinite}
+@keyframes petBreathe{50%{transform:scale(1.015,1.03)}}
+@media (prefers-reduced-motion:reduce){.pet{animation:none!important}}
 </style>
 </head>
 <body>
@@ -275,8 +287,8 @@ svg{overflow:visible}
   <pattern id="hatch" patternUnits="userSpaceOnUse" width="6" height="6" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6"/></pattern>
 </defs></svg>
 <main id="app"></main>
-<script src="gen.js?v=9"></script>
-<script src="i18n.js?v=9"></script>
-<script src="app.js?v=9"></script>
+<script src="gen.js?v=10"></script>
+<script src="i18n.js?v=10"></script>
+<script src="app.js?v=10"></script>
 </body>
 </html>
