@@ -37,8 +37,8 @@
   const initData = (realTg && tg && tg.initData) || '';
 
   // Knowledge quizzes (capitals, flags): 15 questions, 3 text answers, server-made questions.
-  const isGeo = it => it && typeof it.type === 'string' && (it.type.indexOf('geo') === 0 || it.type.indexOf('flag') === 0);
-  const QUIZ_MODES = ['geo', 'flag'];
+  const isGeo = it => it && typeof it.type === 'string' && (it.type.indexOf('geo') === 0 || it.type.indexOf('flag') === 0 || it.type.indexOf('map') === 0);
+  const QUIZ_MODES = ['geo', 'flag', 'map'];
   const isQuizMode = m => QUIZ_MODES.indexOf(m) >= 0;
   const geoClass = r => r >= 14 ? 'gc4' : r >= 10 ? 'gc3' : r >= 6 ? 'gc2' : 'gc1';
   const GEO_SEC = 150;
@@ -109,6 +109,7 @@
 
   function stimulusHTML(it, review) {
     if (it.data && it.data.flag) return `<div class="stim flagbox"><img src="${esc(it.data.flag)}" alt=""></div>`;
+    if (it.data && it.data.map) return `<div class="stim mapbox"><img src="${esc(it.data.map)}" alt=""></div>`;
     switch (it.type) {
       case 'matrix': return `<div class="stim">${matrixSVG(it.data.cells)}</div>`;
       case 'series': return `<div class="stim series">${it.data.shown.map(n => `<span class="num">${n}</span>`).join('')}<span class="num q">?</span></div>`;
@@ -276,6 +277,7 @@
     quick: '<svg viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>',
     board: '<svg viewBox="0 0 24 24"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0zM7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4"/></svg>',
     flag: '<svg viewBox="0 0 24 24"><path d="M5 21V4"/><path d="M5 4h11l-2 4 2 4H5"/></svg>',
+    map: '<svg viewBox="0 0 24 24"><path d="m3 6 6-2 6 2 6-2v14l-6 2-6-2-6 2z"/><path d="M9 4v14M15 6v14"/></svg>',
     geo: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.6 4 5.6 4 9s-1.4 6.4-4 9c-2.6-2.6-4-5.6-4-9s1.4-6.4 4-9z"/></svg>',
     go: '<svg viewBox="0 0 24 24" class="chev"><path d="m9 6 6 6-6 6"/></svg>'
   };
@@ -297,6 +299,7 @@
         ${navCard('c-geo', 'intro', 'data-m="geo"', 'geo', t('geo'), t('geoShort'))}
         ${navCard('c-flag', 'intro', 'data-m="flag"', 'flag', t('flag'), t('flagShort'))}
       </div>
+      ${navCard('c-map', 'intro', 'data-m="map"', 'map', t('map'), t('mapShort'))}
       <h2 class="sec">${t('practice')}</h2>
       <p class="muted small">${t('practiceMeta')}</p>
       <div class="tiles">${G.TYPES.map(ty => `<button class="tile t-${ty}" data-act="practice" data-t="${ty}"><span class="tic">${typeIcon(ty)}</span><span>${t('t_' + ty)}</span></button>`).join('')}</div>
@@ -354,7 +357,7 @@
   function renderIntro() {
     const geo = isQuizMode(S.mode);
     const n = geo ? 15 : G.FORMS[S.mode].split(' ').length;
-    const rk = S.mode === 'flag' ? 'flagRules' : geo ? 'geoRules' : 'rules';
+    const rk = S.mode === 'flag' ? 'flagRules' : S.mode === 'map' ? 'mapRules' : geo ? 'geoRules' : 'rules';
     app.innerHTML = `
       ${top(t(S.mode))}
       <p class="meta-big">${t(S.mode + 'Meta')}</p>
@@ -535,7 +538,7 @@
 
   function renderBoard() {
     const B = S.board, mode = S.boardMode;
-    const tabs = `<div class="tabs">${['full', 'quick', 'geo', 'flag'].map(m => `<button class="${m === mode ? 'on' : ''}" data-act="boardmode" data-m="${m}">${t('tab_' + m)}</button>`).join('')}</div>`;
+    const tabs = `<div class="tabs">${['full', 'quick', 'geo', 'flag', 'map'].map(m => `<button class="${m === mode ? 'on' : ''}" data-act="boardmode" data-m="${m}">${t('tab_' + m)}</button>`).join('')}</div>`;
     let body;
     if (!B && S.boardErr) body = `<div class="loading">${t('boardOffline')}</div>`;
     else if (!B) body = `<div class="loading">…</div>`;
@@ -611,7 +614,7 @@
         const r = await api('start', { mode: S.mode });
         items = r.items;
         // Load all flag pictures now so each question appears instantly.
-        items.forEach(it => { if (it.data && it.data.flag) { const im = new Image(); im.src = it.data.flag; } });
+        items.forEach(it => { const src = it.data && (it.data.flag || it.data.map); if (src) { const im = new Image(); im.src = src; } });
         if (!r.guest) { S.attempt = r.attempt; S.ranked = true; }
       } catch (e) {
         S.startNote = e.code || 'network';
@@ -704,7 +707,7 @@
 
   // Best: a picture card prepared by the bot (Telegram 8.0+). Otherwise a short text + bot link.
   async function share() {
-    const text = isQuizMode(S.mode) ? t(S.mode === 'flag' ? 'shareTextFlag' : 'shareTextGeo', { r: S.result.raw }) : t('shareText', { iq: S.result.score.iq });
+    const text = isQuizMode(S.mode) ? t(S.mode === 'flag' ? 'shareTextFlag' : S.mode === 'map' ? 'shareTextMap' : 'shareTextGeo', { r: S.result.raw }) : t('shareText', { iq: S.result.score.iq });
     if (tg && tg.shareMessage && tg.isVersionAtLeast && tg.isVersionAtLeast('8.0') && S.ranked && S.attempt) {
       S.sharing = true; render();
       try {
