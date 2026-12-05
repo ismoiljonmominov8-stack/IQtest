@@ -47,7 +47,7 @@ window.I18N = {
     g1t: 'Testni tanlang', g1: 'To\'liq test (32 savol, 25 daqiqa) aniqroq natija beradi, tezkor test (16 savol) esa qisqa tekshiruv uchun.',
     g2t: 'Javob bering', g2: 'Savollar oson boshlanib, asta-sekin qiyinlashadi. Javobni bosing yoki savolni o\'tkazib yuboring; ortga qaytib o\'zgartirish mumkin.',
     g3t: 'Natijani ko\'ring', g3: 'IQ balingiz, bo\'limlar bo\'yicha natija va har bir javobning izohi chiqadi. Natijani do\'stlaringizga ulashing.',
-    g4t: 'Reytingga chiqing', g4: 'Eng yaxshi natijangiz reytingda turadi. Kuniga bitta urinish hisobga olinadi.',
+    g4t: 'Reytingga chiqing', g4: 'Eng yaxshi natijangiz reytingda turadi. Har bir urinish hisobga olinadi: natijangiz yaxshilansa, reyting darhol yangilanadi.',
     g5t: 'Mashq qiling', g5: 'Mashq bo\'limida har bir savol turini vaqt cheklovisiz, izohlar bilan o\'rganing. Eslatmalarni yoqsangiz, bot har kuni yodlatib turadi.',
     board: 'Reyting jadvali', boardMeta: 'Jonli · har 30 soniyada yangilanadi',
     showName: 'Reyting jadvalida ismimni ko\'rsatish',
@@ -124,7 +124,7 @@ window.I18N = {
     aboutTitle: 'Ball qanday hisoblanadi',
     about1: 'Savollar har safar qoidalar asosida yangidan yaratiladi, lekin test tuzilishi bir xil: har bir o\'rinda bir xil turdagi va bir xil qiyinlikdagi savol turadi. Shu sababli turli urinishlardagi natijalarni bir-biri bilan solishtirish mumkin.',
     about2: 'Har bir to\'g\'ri javob 1 ball. Sizning to\'g\'ri javoblaringiz soni testni avval topshirgan odamlarning natijalari bilan solishtiriladi va IQ shkalasiga o\'tkaziladi: 100 — o\'rtacha, 15 ball — bitta standart og\'ish.',
-    about3: 'Savollar va to\'g\'ri javoblar serverda turadi: javoblar test yakunlangandan keyingina ko\'rsatiladi. Natijalar {m} taga yetmaguncha ball taxminiy me\'yor bo\'yicha hisoblanadi. IQ me\'yoriga har bir odamning faqat birinchi urinishi kiradi. Reytingda esa eng yaxshi natijangiz turadi: kuniga bitta urinish hisobga olinadi.',
+    about3: 'Savollar va to\'g\'ri javoblar serverda turadi: javoblar test yakunlangandan keyingina ko\'rsatiladi. Natijalar {m} taga yetmaguncha ball taxminiy me\'yor bo\'yicha hisoblanadi. IQ me\'yoriga har bir odamning faqat birinchi urinishi kiradi. Reytingda esa eng yaxshi natijangiz turadi: har bir urinish hisobga olinadi va reyting darhol yangilanadi.',
     about4: 'Saqlanadigan ma\'lumotlar: ball, sarflangan vaqt, yosh guruhi, til va shifrlangan anonim identifikator. Telefon raqamingiz saqlanmaydi. Ismingiz faqat reytingda ko\'rsatishga rozilik bersangiz saqlanadi; bu sozlamani reyting sahifasida istalgan vaqtda o\'chirish mumkin. Xabarnomalarni yoqsangiz, bot yozishi uchun Telegram ID raqamingiz saqlanadi; o\'chirsangiz, darhol o\'chiriladi.',
     about5: 'Cheklovlar: me\'yor Telegramda test topshirganlar asosida tuziladi, ular butun aholini aks ettirmaydi. Bu test xotira, tezlik va so\'z boyligini o\'lchamaydi. Rasmiy natija uchun psixolog o\'tkazadigan testdan foydalaning.'
   },
@@ -175,7 +175,7 @@ window.I18N = {
     g1t: 'Выберите тест', g1: 'Полный тест (32 вопроса, 25 минут) даёт более точный результат, быстрый (16 вопросов) подходит для короткой проверки.',
     g2t: 'Отвечайте', g2: 'Вопросы начинаются с простых и постепенно усложняются. Выберите ответ или пропустите вопрос; к нему можно вернуться.',
     g3t: 'Смотрите результат', g3: 'Вы увидите балл IQ, результат по разделам и пояснение к каждому ответу. Поделитесь результатом с друзьями.',
-    g4t: 'Попадите в рейтинг', g4: 'В рейтинге стоит ваш лучший результат. Засчитывается одна попытка в сутки.',
+    g4t: 'Попадите в рейтинг', g4: 'В рейтинге стоит ваш лучший результат. Засчитывается каждая попытка: если результат лучше, рейтинг обновляется сразу.',
     g5t: 'Тренируйтесь', g5: 'В разделе тренировки разберите каждый тип вопросов без ограничения времени и с пояснениями. Включите напоминания, и бот будет напоминать каждый день.',
     board: 'Рейтинг', boardMeta: 'В реальном времени · обновляется каждые 30 секунд',
     showName: 'Показывать моё имя в рейтинге',
@@ -252,7 +252,7 @@ window.I18N = {
     aboutTitle: 'Как считается балл',
     about1: 'Вопросы каждый раз создаются заново по правилам, но структура теста одинакова: на каждом месте стоит вопрос того же типа и той же сложности. Поэтому результаты разных попыток можно сравнивать между собой.',
     about2: 'Каждый правильный ответ — 1 балл. Число ваших правильных ответов сравнивается с результатами людей, которые прошли тест раньше, и переводится в шкалу IQ: 100 — среднее, 15 баллов — одно стандартное отклонение.',
-    about3: 'Вопросы и правильные ответы хранятся на сервере: ответы показываются только после завершения теста. Пока результатов меньше {m}, балл считается по приблизительной норме. В норму IQ входит только первая попытка каждого человека. В рейтинге стоит ваш лучший результат: засчитывается одна попытка в сутки.',
+    about3: 'Вопросы и правильные ответы хранятся на сервере: ответы показываются только после завершения теста. Пока результатов меньше {m}, балл считается по приблизительной норме. В норму IQ входит только первая попытка каждого человека. В рейтинге стоит ваш лучший результат: засчитывается каждая попытка, и рейтинг обновляется сразу.',
     about4: 'Что сохраняется: балл, затраченное время, возрастная группа, язык и зашифрованный анонимный идентификатор. Номер телефона не сохраняется. Имя сохраняется, только если вы согласились показывать его в рейтинге; это можно выключить на странице рейтинга в любой момент. Если включить уведомления, сохраняется ваш Telegram ID, чтобы бот мог написать; при выключении он сразу удаляется.',
     about5: 'Ограничения: норма строится по тем, кто проходит тест в Telegram, а они не представляют всё население. Тест не измеряет память, скорость и словарный запас. Для официального результата обратитесь к психологу.'
   }
