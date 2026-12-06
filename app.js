@@ -281,13 +281,15 @@
     ck: '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/><circle cx="6" cy="6" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="18" cy="18" r="1.6"/></svg>',
     geo: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.6 4 5.6 4 9s-1.4 6.4-4 9c-2.6-2.6-4-5.6-4-9s1.4-6.4 4-9z"/></svg>',
     go: '<svg viewBox="0 0 24 24" class="chev"><path d="m9 6 6 6-6 6"/></svg>',
+    cs: '<svg viewBox="0 0 24 24"><path d="M6.5 21h11"/><path d="M8 21v-1.5c0-2.6 1.6-4.4 3.6-5.6l-1.1-1.4-3.3 1.2-1.2-2.3 4.3-4.6.3-2.3 1.7 1.4c3.4.2 5.7 2.8 5.7 7.1V21"/><circle cx="12.6" cy="8.6" r=".8"/></svg>',
+    games: '<svg viewBox="0 0 24 24"><rect x="2.5" y="7" width="19" height="11" rx="5.5"/><path d="M7 10.5v4M5 12.5h4"/><circle cx="15.5" cy="11.5" r="1"/><circle cx="18" cy="13.8" r="1"/></svg>',
     home: '<svg viewBox="0 0 24 24"><path d="M3.5 11 12 4l8.5 7"/><path d="M6 9.5V20h4.5v-5.5h3V20H18V9.5"/></svg>',
     pen: '<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></svg>',
     drill: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.2"/><path d="M12 1.5v4M12 18.5v4M1.5 12h4M18.5 12h4"/></svg>'
   };
   const SPARK = '<svg viewBox="0 0 24 24"><path d="M12 1c.9 5.6 4.4 9.1 10 10-5.6.9-9.1 4.4-10 10-.9-5.6-4.4-9.1-10-10C7.6 10.1 11.1 6.6 12 1z"/></svg>';
   // Bottom tab bar on the main screens (lives outside #app, so the characters never stand on it).
-  const BNAV = [['menu', 'home', 'tabHome'], ['test', 'pen', 'tabTest'], ['board', 'board', 'tabRank'], ['ck', 'ck', 'ck']];
+  const BNAV = [['menu', 'home', 'tabHome'], ['test', 'pen', 'tabTest'], ['board', 'board', 'tabRank'], ['games', 'games', 'games']];
   function bottomNav() {
     let el = document.getElementById('bnav');
     if (!el) {
@@ -298,14 +300,14 @@
         if (k === 'menu') go('menu');
         else if (k === 'test') { S.mode = 'full'; go('intro'); }
         else if (k === 'board') { S.board = null; S.boardErr = false; go('board'); }
-        else { S.ckBoard = null; S.ckLobby = null; go('ck'); }
+        else go('games');
       });
     }
-    const on = S.screen === 'menu' || S.screen === 'board' || S.screen === 'drill' || S.screen === 'about' || (S.screen === 'ck' && !S.ck && !S.ckConn);
+    const on = S.screen === 'menu' || S.screen === 'board' || S.screen === 'drill' || S.screen === 'about' || S.screen === 'games' || (S.screen === 'ck' && !S.ck && !S.ckConn) || (S.screen === 'cs' && !S.cs && !S.csConn);
     document.body.classList.toggle('has-bnav', on);
     el.hidden = !on;
     if (!on) return;
-    const cur = S.screen === 'drill' ? 'test' : S.screen;
+    const cur = S.screen === 'drill' ? 'test' : (S.screen === 'ck' || S.screen === 'cs') ? 'games' : S.screen;
     el.innerHTML = BNAV.map(([k, ic, lb]) => `<button class="${cur === k ? 'on' : ''}" data-k="${k}"${cur === k ? ' aria-current="page"' : ''}><span class="bi">${ICON[ic]}</span><span class="bl">${t(lb)}</span></button>`).join('');
   }
   const navCard = (cls, act, extra, icon, title, meta) =>
@@ -337,6 +339,7 @@
       <h2 class="sec">🎮 ${t('games')}</h2>
       <div class="plist">
         ${pill('c-ck', 'ck', '', 'ck', t('ck'), t(S.ck && !S.ck.over ? 'ckContinue' : 'ckShort'))}
+        ${pill('c-cs', 'cs', '', 'cs', t('cs'), t(S.cs && !S.cs.over ? 'ckContinue' : 'csShort'))}
       </div>
       <h2 class="sec">🎯 ${t('practice')}</h2>
       <div class="plist">
@@ -896,6 +899,7 @@
   }
   function ckOpen(v) {   // show a game the server sent
     if (!v) return;
+    if (v.game === 'cs') { csOpen(v); return; }   // a chess game id: show it on the chess screen
     S.ck = ckFromServer(v); S.screen = 'ck';
     if (S.ck.over) haptic('notificationOccurred', S.ck.over === 'win' ? 'success' : 'warning');
     render();
@@ -914,6 +918,7 @@
     if (err) { ckConn(null); ckErr(err); return; }
     if (r.error === 'busy') toast(t('ckErrBusy'));
     const v = r.game;
+    if (v.game === 'cs') { ckConn(null); S.screen = 'cs'; csOpen(v); return; }
     S.ck = ckFromServer(v);
     if (v.status === 'active' && !S.ck.over && (joining || r.error !== 'busy') && v.plies === 0) {
       haptic('notificationOccurred', 'success');
@@ -937,7 +942,7 @@
           <li><b>2</b><span>${t('ckStep2')}</span></li>
           <li><b>3</b><span>${t('ckStep3')}</span></li>
         </ol>
-        <button class="btn share-big" data-act="ckshare"><span class="sb-ic" aria-hidden="true">📨</span><span>${t('ckShareBtn')}</span></button>
+        <button class="btn primary share-big wait-share" data-act="ckshare"><span class="sb-ic" aria-hidden="true">📨</span><span>${t('ckShareBtn')}</span></button>
         <button class="btn ghost ckcopy1" data-act="ckcopy">🔗 ${t('ckCopyLink')}</button>`}
       <div class="ckact"><button class="btn ghost" data-act="ckresign">${t('ckCancelWait')}</button></div>`;
   }
@@ -1091,6 +1096,438 @@
     haptic('selectionChanged'); ckSync();
   }
 
+  /* ---------------- Chess: bot, friend link, live players ---------------- */
+  const PCN = ['', 'p', 'n', 'b', 'r', 'q', 'k'];
+  const csPiece = v => `<svg viewBox="0 0 40 40" aria-hidden="true"><use href="#cp-${v > 0 ? 'w' : 'b'}${PCN[Math.abs(v)]}"/></svg>`;
+  // Piece pictures (Cburnett, Wikimedia Commons, CC BY-SA 3.0) are loaded once, the first time chess opens.
+  function csSprite() {
+    if (document.getElementById('cs-sprite') || S.csSpriteLoading) return;
+    S.csSpriteLoading = true;
+    fetch('chpieces.svg?v=1').then(r => r.text()).then(x => {
+      const d = document.createElement('div'); d.id = 'cs-sprite'; d.style.cssText = 'position:absolute;width:0;height:0;overflow:hidden'; d.innerHTML = x;
+      document.body.appendChild(d);
+      if (S.screen === 'cs') render();
+    }).catch(() => { S.csSpriteLoading = false; });
+  }
+  let csWorker = null, csReq = 0;
+  function csThink(s, level) {
+    // The bot thinks in a background worker; if that is unavailable, on the page itself.
+    return new Promise(resolve => {
+      const id = ++csReq, local = () => setTimeout(() => resolve(CH.bestMove(s, level)), 30);
+      if (csWorker === null) { try { csWorker = new Worker('ch-worker.js?v=1'); } catch (e) { csWorker = false; } }
+      if (!csWorker) return local();
+      let done = false;
+      const fail = setTimeout(() => { if (!done) { done = true; csWorker = false; local(); } }, 9000);
+      const onMsg = e => { if (e.data.id !== id || done) return; done = true; clearTimeout(fail); csWorker.removeEventListener('message', onMsg); resolve(e.data.m); };
+      csWorker.addEventListener('message', onMsg);
+      csWorker.onerror = () => { if (!done) { done = true; clearTimeout(fail); csWorker = false; local(); } };
+      csWorker.postMessage({ id, s, level });
+    });
+  }
+  if (/[?&]ckdebug/.test(location.search)) window.__cs = () => S.cs;   // for automated tests only
+  const csPiecesOf = b => b.map((v, i) => v ? { id: 'p' + i, cell: i, v } : null).filter(Boolean);
+  // Moves the piece elements for move m so they glide; falls back to a fresh set if anything disagrees.
+  function csMovePieces(G, m, nb) {
+    let pcs = G.pieces.slice();
+    const capAt = m.k === 2 ? m.to + 8 * (G.s.b[m.from] > 0 ? 1 : -1) : m.to;
+    pcs = pcs.filter(p => p.cell !== capAt || p.cell === m.from);
+    const p = pcs.find(x => x.cell === m.from);
+    if (p) { p.cell = m.to; p.v = nb[m.to]; }
+    if (m.k === 3 || m.k === 4) { const rf = m.k === 3 ? m.from + 3 : m.from - 4, rt = m.k === 3 ? m.from + 1 : m.from - 1, r = pcs.find(x => x.cell === rf); if (r) r.cell = rt; }
+    const okSet = pcs.length === nb.filter(Boolean).length && pcs.every(x => nb[x.cell] === x.v);
+    G.pieces = okSet ? pcs : csPiecesOf(nb);
+  }
+  function csNew(level, color) {
+    const s = CH.initial();
+    const me = color === 'black' ? -1 : color === 'white' ? 1 : (Math.random() < .5 ? 1 : -1);
+    S.cs = { level, color, me, s, sel: null, last: null, over: null, reason: null, busy: false, promo: null, pieces: csPiecesOf(s.b) };
+    store.set('csLevel', level);
+  }
+  const csView = c => (S.cs && S.cs.me === -1 ? 63 - c : c);
+  const csMyMoves = () => { const G = S.cs; return G && !G.over && !G.busy && G.s.t === G.me && (!G.online || G.status === 'active') ? CH.moves(G.s) : []; };
+  // Captured pieces: what is missing from the starting set, and the material difference.
+  function csCaptured(b) {
+    const start = { 1: 8, 2: 2, 3: 2, 4: 2, 5: 1 }, have = { 1: {}, '-1': {} };
+    for (const v of b) if (v && Math.abs(v) !== 6) { const sd = v > 0 ? 1 : -1; have[sd][Math.abs(v)] = (have[sd][Math.abs(v)] || 0) + 1; }
+    const val = { 1: 1, 2: 3, 3: 3, 4: 5, 5: 9 }, lost = { 1: [], '-1': [] }; let mat = 0;
+    for (const sd of [1, -1]) for (const a of [5, 4, 3, 2, 1]) {
+      const n = Math.max(0, start[a] - (have[sd][a] || 0));
+      for (let k = 0; k < n; k++) lost[sd].push(a * sd);
+      mat += sd * val[a] * (have[sd][a] || 0);
+    }
+    return { lost, mat };   // lost[1] = white pieces taken by black; mat > 0 = white is ahead
+  }
+  function csCapRow(side, G) {
+    const c = csCaptured(G.s.b), taken = c.lost[-side], plus = side * c.mat;
+    return `<div class="cscap">${taken.map(v => `<i>${csPiece(v)}</i>`).join('')}${plus > 0 ? `<b>+${plus}</b>` : ''}</div>`;
+  }
+  function renderCs() {
+    csSprite();
+    if (S.csConn && S.csConn.step !== 'ok' && !S.csWaitingReq) S.csConn = null;
+    if (S.csConn) { renderCsConn(); if (S.cs && S.cs.online && !S.cs.over && S.csConn.step === 'ok') csPoll(); return; }
+    const G = S.cs;
+    if (!G) {
+      const lv = S.csLevel || store.get('csLevel') || 'standard';
+      const col = S.csColor || store.get('csColor') || 'white';
+      const tab = S.csTab || 'bot';
+      const colors = `<h2 class="sec">${t('ckColor')}</h2>
+        <div class="ckcol">${['white', 'black', 'random'].map(c => `<button class="ckcol-b${c === col ? ' on' : ''}" data-act="cscolor" data-c="${c}"><i class="ckdot ${c === 'white' ? 'w' : c === 'black' ? 'b' : 'r'}"></i>${t('ckc_' + c)}</button>`).join('')}</div>`;
+      let body;
+      if (tab === 'bot') body = `
+        <h2 class="sec">${t('ckLevel')}</h2>
+        <div class="cklv">${CKL.map(l => `<button class="cklv-b${l === lv ? ' on' : ''}" data-act="cslvl" data-l="${l}"><b>${t('ck_' + l)}</b><span>${t('cs_' + l + 'D')}</span></button>`).join('')}</div>
+        ${colors}
+        <p class="muted small ckcolnote">${t('csColNote')}</p>
+        <button class="btn primary ckstart" data-act="csstart" data-l="${lv}" data-c="${col}">${t('ckPlay')}</button>
+        <p class="muted small">${t('ckBotNote')}</p>`;
+      else if (!initData) body = `<div class="ckempty">${t('ckNeedTg')}</div>`;
+      else if (tab === 'friend') body = `
+        <p class="ckhow">${t('ckFriendHow')}</p>
+        ${colors}
+        <button class="btn primary ckstart" data-act="csfriend" data-c="${col}">🔗 ${t('ckFriendGo')}</button>
+        <p class="muted small">${t('ckTimeNote')}</p>`;
+      else body = `<div id="cslobby">${csLobbyHTML()}</div>`;
+      app.innerHTML = `${top(t('cs'))}
+        <div class="tabs cktabs">${['bot', 'friend', 'live'].map(x => `<button class="${x === tab ? 'on' : ''}" data-act="cstab" data-t="${x}">${t('ckTab_' + x)}</button>`).join('')}</div>
+        ${body}
+        <h2 class="sec">🏆 ${t('csRank')}</h2>
+        ${csRankHTML()}
+        <h2 class="sec">${t('ckRulesT')}</h2>
+        <ol class="rules"><li>${t('csR1')}</li><li>${t('csR2')}</li><li>${t('csR3')}</li><li>${t('csR4')}</li></ol>
+        <p class="muted small">${t('csCredit')}</p>`;
+      if (!S.csBoard && !S.csBoardLoading) csLoadBoard();
+      if (tab === 'live' && initData) csLobbyStart();
+      return;
+    }
+    if (G.online && G.status === 'waiting') { renderCsWait(); csPoll(); return; }
+    const check = !G.over && CH.inCheck(G.s);
+    let status;
+    if (G.over) status = t(G.over === 'win' ? 'ckWin' : G.over === 'lose' ? (G.online ? 'ckLoseP' : 'ckLose') : G.over === 'cancel' ? 'ckCancelled' : 'ckDraw');
+    else if (G.s.t === G.me) status = t(check ? 'csCheckYou' : 'ckYour');
+    else status = t(G.online ? 'ckOppTurn' : 'ckThinking');
+    const oppName = G.online ? esc((G.opp && G.opp.name) || '—') : '🤖 ' + t('ck_' + G.level);
+    const endSub = !G.over ? '' : csEndText(G);
+    app.innerHTML = `${top(t('cs'))}
+      <div class="ckbar${G.online ? ' on' : ''}"><span class="ckchip ckopp">${G.online ? '👤 ' : ''}${oppName}</span><span class="ckchip"><i class="ckdot ${G.me === 1 ? 'w' : 'b'}"></i>${t(G.me === 1 ? 'ckc_white' : 'ckc_black')}</span><span class="ckst ${G.s.t === G.me && !G.over ? 'me' : ''}${check ? ' chk' : ''}">${status}</span>
+        ${G.online && !G.over ? `<span class="ckchip ckclock${G.s.t === G.me ? ' me' : ''}" id="ckclock">⏱ ${ckClock(G)}</span>` : ''}</div>
+      ${csCapRow(-G.me, G)}
+      <div class="ckwrap"><div class="ckb csb" id="csb">${csBoardHTML()}</div></div>
+      ${csCapRow(G.me, G)}
+      ${G.promo ? csPromoHTML() : ''}
+      ${G.over ? `<div class="ckend ${G.over}"><div class="pet-big" aria-hidden="true"><div class="${G.over === 'win' ? 'pet-walkbig' : 'pet-read'}"></div></div>
+        <b>${status}</b><span>${endSub}</span></div>` : ''}
+      <div class="ckact">
+        ${G.over ? `<button class="btn primary" data-act="${G.online ? 'csnewgame' : 'csagain'}">${t(G.online ? 'ckNewGame' : 'ckAgain')}</button>` : `<button class="btn ghost" data-act="csresign">${t('ckResign')}</button>`}
+        ${G.online ? (G.over ? `<button class="btn ghost" data-act="menu">${t('menu')}</button>` : '') : `<button class="btn ghost" data-act="cslevels">${t('ckChange')}</button>`}
+      </div>`;
+    if (G.online) { if (!G.over) { csPoll(); csTickStart(); } }
+    else if (!G.over && G.s.t !== G.me && !G.busy) csBot();
+  }
+  function csEndText(G) {
+    const r = G.reason || 'mate', n = G.opp && G.opp.name ? esc(G.opp.name) : '—';
+    if (r === 'mate' || r === 'resign' || r === 'timeout') {
+      const key = 'csEnd_' + r + (G.over === 'win' ? 'W' : 'L') + (G.online ? '' : 'B');
+      return t(key, { n }) + (G.online && G.ranked ? ' ' + t('ckRanked') : '');
+    }
+    if (r === 'cancel' || r === 'expired') return t('ckEnd_' + r);
+    return t('csEnd_' + r) + (G.online && G.ranked ? ' ' + t('ckRanked') : '');
+  }
+  function csBoardHTML() {
+    const G = S.cs, ms = csMyMoves();
+    const movable = new Set(ms.map(m => m.from));
+    const tg2 = G.sel === null ? [] : ms.filter(m => m.from === G.sel);
+    const targets = new Map(tg2.map(m => [m.to, m.cap ? 'cap' : 'mv']));
+    const lastCells = new Set(G.last ? [G.last.from, G.last.to] : []);
+    const kChk = !G.over && CH.inCheck(G.s) ? G.s.b.indexOf(6 * G.s.t) : -1;
+    let sq = '';
+    for (let d = 0; d < 64; d++) {
+      const i = csView(d), dark = ((i >> 3) + (i & 7)) % 2 === 1, r = d >> 3, c = d & 7;
+      const coord = (c === 0 ? `<em class="rk">${8 - (i >> 3)}</em>` : '') + (r === 7 ? `<em class="fl">${'abcdefgh'[i & 7]}</em>` : '');
+      sq += `<div class="cks css ${dark ? 'd' : 'l'}${lastCells.has(i) ? ' last' : ''}${i === G.sel ? ' sel' : ''}${targets.has(i) ? ' tgt ' + targets.get(i) : ''}${i === kChk ? ' chk' : ''}${movable.has(i) && G.sel === null ? ' can' : ''}" data-act="cssq" data-i="${i}">${coord}</div>`;
+    }
+    const pcs = G.pieces.map(p => `<div class="csp${p.cell === G.sel ? ' sel' : ''}" data-pid="${p.id}" style="left:${(csView(p.cell) & 7) * 12.5}%;top:${(csView(p.cell) >> 3) * 12.5}%">${csPiece(p.v)}</div>`).join('');
+    return sq + pcs;
+  }
+  function csSync() {   // redraw squares and slide pieces, without rebuilding the page
+    const el = document.getElementById('csb');
+    if (!el) return render();
+    const tmp = document.createElement('div'); tmp.innerHTML = csBoardHTML();
+    const newSq = tmp.querySelectorAll('.cks'), oldSq = el.querySelectorAll('.cks');
+    newSq.forEach((n, i) => { if (oldSq[i]) oldSq[i].className = n.className; });
+    const keep = new Set();
+    tmp.querySelectorAll('.csp').forEach(n => {
+      keep.add(n.dataset.pid);
+      const o = el.querySelector(`.csp[data-pid="${n.dataset.pid}"]`);
+      if (!o) { el.appendChild(n); return; }
+      o.className = n.className; o.style.left = n.style.left; o.style.top = n.style.top;
+      if (o.innerHTML !== n.innerHTML) o.innerHTML = n.innerHTML;   // promotion
+    });
+    el.querySelectorAll('.csp').forEach(o => { if (!keep.has(o.dataset.pid)) { o.classList.add('gone'); setTimeout(() => o.remove(), 260); } });
+  }
+  function csPromoHTML() {
+    const me = S.cs.me;
+    return `<div class="cspromo" role="dialog" aria-label="${t('csPromo')}"><b>${t('csPromo')}</b><div>${[5, 4, 3, 2].map(p => `<button data-act="cspromo" data-p="${p}" aria-label="${t('csPc' + p)}">${csPiece(p * me)}</button>`).join('')}</div>
+      <button class="btn ghost sm" data-act="cspromo" data-p="0">${t('ckCancelWait')}</button></div>`;
+  }
+  function csTap(i) {
+    const G = S.cs; if (!G || G.over || G.busy || G.promo || G.s.t !== G.me) return;
+    const ms = csMyMoves();
+    const v = G.s.b[i], own = v && (v > 0 ? 1 : -1) === G.me;
+    if (G.sel !== null) {
+      const cand = ms.filter(m => m.from === G.sel && m.to === i);
+      if (cand.length) {
+        if (cand.length > 1) { G.promo = { from: G.sel, to: i }; render(); return; }   // pawn reaches the last row: choose a piece
+        csPlay(cand[0]); return;
+      }
+    }
+    if (own) {
+      if (!ms.some(m => m.from === i)) { G.sel = null; toast(t(CH.inCheck(G.s) ? 'csInCheckT' : 'csNoMove')); csSync(); return; }
+      G.sel = G.sel === i ? null : i; haptic('selectionChanged'); csSync(); return;
+    }
+    if (G.sel !== null) { G.sel = null; csSync(); }
+  }
+  function csPlay(m) {
+    const G = S.cs; G.sel = null; G.promo = null;
+    if (G.online) { csSendMove(m); return; }
+    csCommit(m); csSync();
+    setTimeout(() => { if (S.screen === 'cs' && S.cs === G) render(); }, 280);
+  }
+  function csCommit(m) {
+    const G = S.cs, ns = CH.apply(G.s, m);
+    csMovePieces(G, m, ns.b);
+    G.s = ns; G.last = m; G.sel = null;
+    haptic('impactOccurred', m.cap ? 'medium' : 'light');
+    const st = CH.status(ns);
+    if (st) {
+      G.over = st.result === 0 ? 'draw' : st.result === G.me ? 'win' : 'lose'; G.reason = st.reason;
+      haptic('notificationOccurred', G.over === 'win' ? 'success' : 'warning');
+      setTimeout(() => { if (S.screen === 'cs') render(); }, 450);
+    }
+  }
+  async function csBot() {
+    const G = S.cs; G.busy = true;
+    const [m] = await Promise.all([csThink(G.s, G.level), new Promise(r => setTimeout(r, 350))]);
+    if (S.cs !== G || G.over || !m) { if (S.cs === G) G.busy = false; return; }
+    const real = CH.find(G.s, m.from, m.to, m.promo);   // the worker's answer is checked like any other move
+    G.busy = false;
+    if (!real) { csBot(); return; }
+    csCommit(real);
+    if (S.screen === 'cs') { csSync(); if (!G.over) setTimeout(() => { if (S.screen === 'cs' && S.cs === G) render(); }, 280); }
+  }
+  // Chess ranking: games between real players only.
+  function csRankHTML() {
+    const keep = S.ckBoard; S.ckBoard = S.csBoard;
+    const html = ckRankHTML().replace(t('ckRankEmpty'), t('csRankEmpty'));
+    S.ckBoard = keep; return html;
+  }
+  async function csLoadBoard() {
+    S.csBoardLoading = true;
+    try { S.csBoard = await api('cs_board', {}); }
+    catch (e) { S.csBoard = { top: [], total: 0, me: null }; }
+    S.csBoardLoading = false;
+    if (S.screen === 'cs' && !S.cs) renderCs();
+  }
+  /* ---- chess against real people ---- */
+  const csLink = id => `https://t.me/IQvsAIbot?startapp=cs_${id}`;
+  function csConn(step, name) {
+    clearTimeout(S.csConnT);
+    S.csConn = step ? { step, name: name || '', at: Date.now() } : null;
+    if (step === 'ok') S.csConnT = setTimeout(() => { S.csConn = null; if (S.screen === 'cs') render(); }, 1700);
+    if (S.screen === 'cs') render();
+  }
+  const csKingIcon = col => col === 'r' ? '<i class="ckdot big r"></i>' : `<span class="cskic">${csPiece(col === 'w' ? 6 : -6)}</span>`;
+  function renderCsConn() {
+    const C = S.csConn, G = S.cs, ok = C.step === 'ok';
+    const myCol = G && G.me ? (G.me === 1 ? 'w' : 'b') : C.step === 'make' && S.csMakeColor !== 'random' ? (S.csMakeColor === 'black' ? 'b' : 'w') : 'r';
+    const oppCol = myCol === 'w' ? 'b' : myCol === 'b' ? 'w' : 'r';
+    app.innerHTML = `${top(t('cs'))}
+      <div class="ckconn${ok ? ' ok' : ''}" role="status" aria-live="polite">
+        <div class="ckc-row">
+          <div class="ckc-p"><span class="ckc-av">${csKingIcon(myCol)}</span><small>${t('ckYou')}</small></div>
+          <div class="ckc-line" aria-hidden="true"><i></i><i></i><i></i><b>${ok ? '✓' : ''}</b></div>
+          <div class="ckc-p"><span class="ckc-av${ok ? '' : ' q'}">${ok ? csKingIcon(oppCol) : '?'}</span><small>${ok ? esc(C.name || '—') : t('ckFriendWord')}</small></div>
+        </div>
+        <b class="ckc-t">${t(ok ? 'ckConnOk' : C.step === 'join' ? 'ckConnJoin' : 'ckConnMake')}</b><span class="ckc-s">${ok ? t('ckConnOkSub', { n: esc(C.name || '—') }) : t('ckConnSub')}</span>
+      </div>`;
+  }
+  function csFromServer(v) {
+    const over = v.status !== 'over' ? null : v.result === null ? 'cancel' : v.result === 0 ? 'draw' : v.result === v.me ? 'win' : 'lose';
+    return { online: true, id: v.id, version: v.version, me: v.me, s: v.board, last: v.last, plies: v.plies,
+      status: v.status, over, reason: v.reason, opp: v.opp, left: v.left, leftAt: Date.now(), ranked: v.ranked, creator: v.creator, open: v.open,
+      sel: null, promo: null, busy: false, pieces: csPiecesOf(v.board.b) };
+  }
+  function csOpen(v) {
+    if (!v) return;
+    if (v.game !== 'cs') { ckOpen(v); return; }   // a checkers game id: show it on the checkers screen
+    S.cs = csFromServer(v); S.screen = 'cs';
+    if (S.cs.over) haptic('notificationOccurred', S.cs.over === 'win' ? 'success' : 'warning');
+    render();
+  }
+  async function csStartOnline(kind, extra) {
+    if (S.csWaitingReq) return; S.csWaitingReq = true;
+    const joining = kind === 'cs_join';
+    S.csMakeColor = (extra && extra.color) || 'random';
+    S.cs = null; S.screen = 'cs'; csConn(joining ? 'join' : 'make');
+    const t0 = Date.now();
+    let r = null, err = null;
+    try { r = await ckApi(kind, extra); if (r.error && !r.game) err = r.error; } catch (e) { err = e.code || 'net'; }
+    await new Promise(x => setTimeout(x, Math.max(0, 900 - (Date.now() - t0))));
+    S.csWaitingReq = false;
+    if (err) { csConn(null); ckErr(err); return; }
+    if (r.error === 'busy') toast(t('ckErrBusy'));
+    const v = r.game;
+    if (v.game !== 'cs') { csConn(null); S.screen = 'ck'; ckOpen(v); return; }
+    S.cs = csFromServer(v);
+    if (v.status === 'active' && !S.cs.over && (joining || r.error !== 'busy') && v.plies === 0) {
+      haptic('notificationOccurred', 'success');
+      csConn('ok', v.opp && v.opp.name);
+    } else { csConn(null); csOpen(v); }
+  }
+  function renderCsWait() {
+    const G = S.cs, myCol = G.me === 1 ? 'w' : 'b';
+    app.innerHTML = `${top(t('cs'))}
+      <div class="ckconn wait" role="status">
+        <div class="ckc-row">
+          <div class="ckc-p"><span class="ckc-av">${csKingIcon(myCol)}</span><small>${t('ckYou')} · ${t(G.me === 1 ? 'ckc_white' : 'ckc_black')}</small></div>
+          <div class="ckc-line" aria-hidden="true"><i></i><i></i><i></i></div>
+          <div class="ckc-p"><span class="ckc-av q">?</span><small>${t(G.open ? 'ckOppWord' : 'ckFriendWord')}</small></div>
+        </div>
+        <b class="ckc-t">${t(G.open ? 'ckWaitOpen' : 'ckWaitFriend')}</b>
+        ${G.open ? `<span class="ckc-s">${t('ckWaitOpenSub')}</span>` : ''}
+      </div>
+      ${G.open ? '' : `<ol class="cksteps">
+          <li><b>1</b><span>${t('ckStep1')}</span></li>
+          <li><b>2</b><span>${t('ckStep2')}</span></li>
+          <li><b>3</b><span>${t('ckStep3')}</span></li>
+        </ol>
+        <button class="btn primary share-big wait-share" data-act="csshare"><span class="sb-ic" aria-hidden="true">📨</span><span>${t('ckShareBtn')}</span></button>
+        <button class="btn ghost ckcopy1" data-act="cscopy">🔗 ${t('ckCopyLink')}</button>`}
+      <div class="ckact"><button class="btn ghost" data-act="csresign">${t('ckCancelWait')}</button></div>`;
+  }
+  function csShare() {
+    const G = S.cs; if (!G) return;
+    const link = csLink(G.id), text = t('csShareText');
+    if (tg && tg.openTelegramLink) tg.openTelegramLink(`https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(text)}`);
+    else if (navigator.share) navigator.share({ text: text + ' ' + link }).catch(() => { });
+    else csCopy();
+  }
+  function csCopy() {
+    const link = csLink(S.cs.id);
+    (navigator.clipboard ? navigator.clipboard.writeText(link) : Promise.reject()).then(() => toast(t('ckCopied')), () => toast(link));
+  }
+  function csTickStart() {
+    if (S.csTick) return;
+    S.csTick = setInterval(() => {
+      const G = S.cs, el = document.getElementById('ckclock');
+      if (!G || !G.online || G.over || S.screen !== 'cs') { clearInterval(S.csTick); S.csTick = null; return; }
+      if (el) el.textContent = '⏱ ' + ckClock(G);
+    }, 1000);
+  }
+  async function csPoll() {
+    if (S.csPolling) return;
+    S.csPolling = true;
+    let fails = 0;
+    while (S.screen === 'cs' && S.cs && S.cs.online && !S.cs.over) {
+      const G = S.cs;
+      try {
+        const r = await ckApi('cs_state', { id: G.id, v: G.version });
+        fails = 0;
+        if (S.cs === G && r.game) await csApplyServer(r.game);
+        else if (r.error) { ckErr(r.error); break; }
+      } catch (e) { if (++fails > 2) toast(t('ckErrNet')); await new Promise(x => setTimeout(x, 2000)); }
+    }
+    S.csPolling = false;
+  }
+  async function csApplyServer(v) {
+    const G = S.cs;
+    if (!G || G.id !== v.id) return;
+    if (v.version === G.version) { G.left = v.left; G.leftAt = Date.now(); return; }
+    if (v.version < G.version) return;
+    const wasWaiting = G.status === 'waiting';
+    const oppMove = v.last && v.last.by !== G.me && v.plies === G.plies + 1 && G.status === 'active' && !G.busy;
+    if (oppMove) {
+      const m = v.last;
+      csMovePieces(G, m, v.board.b);
+      Object.assign(G, { s: v.board, last: m, plies: v.plies, version: v.version, status: v.status, left: v.left, leftAt: Date.now(), ranked: v.ranked, opp: v.opp, sel: null, promo: null });
+      haptic('impactOccurred', m.cap ? 'medium' : 'light');
+      if (S.screen === 'cs') csSync();
+      await new Promise(x => setTimeout(x, 280));
+    } else if (v.last && v.last.by === G.me && v.plies === G.plies && !wasWaiting) {
+      Object.assign(G, { version: v.version, left: v.left, leftAt: Date.now(), status: v.status, ranked: v.ranked });
+    } else {
+      const fresh = csFromServer(v);
+      if (G.s && G.s.b.join() === v.board.b.join()) fresh.pieces = G.pieces;
+      S.cs = fresh;
+    }
+    const N = S.cs;
+    if (v.status === 'over') {
+      N.over = v.result === null ? 'cancel' : v.result === 0 ? 'draw' : v.result === N.me ? 'win' : 'lose';
+      N.reason = v.reason; N.ranked = v.ranked;
+      haptic('notificationOccurred', N.over === 'win' ? 'success' : 'warning');
+      S.csBoard = null;
+    }
+    if (wasWaiting && v.status === 'active' && !N.over) { haptic('notificationOccurred', 'success'); csConn('ok', N.opp && N.opp.name); return; }
+    if (S.screen === 'cs') render();
+  }
+  async function csSendMove(m) {
+    const G = S.cs;
+    G.busy = true;
+    const ns = CH.apply(G.s, m);
+    csMovePieces(G, m, ns.b);
+    G.s = ns; G.last = Object.assign({ by: G.me }, m); G.plies++;
+    haptic('impactOccurred', m.cap ? 'medium' : 'light');
+    csSync();
+    let r = null;
+    for (let tries = 0; tries < 2 && !r; tries++) {
+      try { r = await ckApi('cs_move', { id: G.id, v: G.version, from: m.from, path: m.promo ? [m.to, m.promo] : [m.to] }); }
+      catch (e) { await new Promise(x => setTimeout(x, 1200)); }
+    }
+    if (S.cs !== G) return;
+    G.busy = false;
+    if (!r) { toast(t('ckErrNet')); try { const s2 = await ckApi('cs_state', { id: G.id, v: -1 }); if (s2.game) S.cs = csFromServer(s2.game); } catch (e) { } if (S.screen === 'cs') render(); return; }
+    if (r.error) {
+      if (r.error !== 'stale') toast(t('ckErrSync'));
+      if (r.game) S.cs = csFromServer(r.game);
+      if (S.screen === 'cs') render(); return;
+    }
+    const v = r.game;
+    Object.assign(G, { version: v.version, left: v.left, leftAt: Date.now(), status: v.status, ranked: v.ranked, s: v.board });
+    if (v.status === 'over') { G.over = v.result === 0 ? 'draw' : v.result === G.me ? 'win' : 'lose'; G.reason = v.reason; S.csBoard = null; haptic('notificationOccurred', G.over === 'win' ? 'success' : 'warning'); }
+    setTimeout(() => { if (S.screen === 'cs' && S.cs === G) render(); }, 280);
+  }
+  function csLobbyHTML() {
+    const L = S.csLobby;
+    if (!L) return `<div class="loading small">…</div>`;
+    const sec = (title, inner) => `<h2 class="sec">${title}</h2>${inner}`;
+    let h = '';
+    if (L.mine && L.mine.status === 'active') h += `<button class="btn primary ckstart" data-act="csresume">${t('csResume')}</button>`;
+    if (L.invites.length) h += sec(t('ckInvites'), `<ul class="cklist">${L.invites.map(x => `<li><span class="ckwho">♞ ${esc(x.name)}</span><span class="ckbtns"><button class="btn primary sm" data-act="csjoin" data-id="${x.id}">${t('ckAccept')}</button></span></li>`).join('')}</ul>`);
+    if (L.open.length) h += sec(t('ckOpenGames'), `<ul class="cklist">${L.open.map(x => `<li><span class="ckwho">${esc(x.name)} <i class="ckdot ${x.color === 1 ? 'w' : 'b'}"></i></span><button class="btn primary sm" data-act="csjoin" data-id="${x.id}">${t('ckJoin')}</button></li>`).join('')}</ul>`);
+    h += sec(`🟢 ${t('ckOnline')} · ${L.online.length}`, L.online.length
+      ? `<ul class="cklist">${L.online.map(x => `<li><span class="ckwho"><i class="ckon${x.playing ? ' busy' : ''}"></i>${esc(x.name)}</span>${x.playing ? `<span class="muted small">${t('ckPlaying')}</span>` : `<button class="btn ghost sm" data-act="csinvite" data-id="${x.id}">${t('ckInvite')}</button>`}</li>`).join('')}</ul>`
+      : `<div class="ckempty">${t('csNobody')}</div>`);
+    h += `<button class="btn primary ckstart" data-act="csopen">📣 ${t('ckOpenBtn')}</button><p class="muted small">${t('ckOpenNote')}</p>`;
+    return h;
+  }
+  function csLobbyStart() {
+    if (S.csLobbyTimer) return;
+    const tick = async () => {
+      if (S.screen !== 'cs' || S.cs || S.csTab !== 'live') { clearInterval(S.csLobbyTimer); S.csLobbyTimer = null; return; }
+      try { S.csLobby = await ckApi('cs_lobby'); } catch (e) { if (!S.csLobby) S.csLobby = { online: [], open: [], invites: [], mine: null }; }
+      const el = document.getElementById('cslobby');
+      if (el && S.screen === 'cs' && !S.cs) el.innerHTML = csLobbyHTML();
+    };
+    tick(); S.csLobbyTimer = setInterval(tick, 4000);
+  }
+  // Games: both board games in one place (bottom tab).
+  function renderGames() {
+    app.innerHTML = `${top(t('games'))}
+      <div class="plist">
+        ${navCard('pill c-ck', 'ck', '', 'ck', t('ck'), t(S.ck && !S.ck.over ? 'ckContinue' : 'ckShort'))}
+        ${navCard('pill c-cs', 'cs', '', 'cs', t('cs'), t(S.cs && !S.cs.over ? 'ckContinue' : 'csShort'))}
+      </div>`;
+  }
+
   function renderAbout() {
     app.innerHTML = `
       ${top(t('guide'))}
@@ -1105,7 +1542,7 @@
 
   function render() {
     if (tg && tg.BackButton) { if (S.screen === 'menu') tg.BackButton.hide(); else tg.BackButton.show(); }
-    ({ menu: renderMenu, intro: renderIntro, test: renderTest, result: renderResult, review: renderReview, about: renderAbout, board: renderBoard, ck: renderCk, drill: renderDrill })[S.screen]();
+    ({ menu: renderMenu, intro: renderIntro, test: renderTest, result: renderResult, review: renderReview, about: renderAbout, board: renderBoard, ck: renderCk, drill: renderDrill, cs: renderCs, games: renderGames })[S.screen]();
     bottomNav();
     window.scrollTo(0, 0);
   }
@@ -1279,7 +1716,7 @@
 
   // First visit inside Telegram: explain the reminders and ask once (again after 3 days, max twice).
   function maybeAskNotify() {
-    if (!initData || store.get('notifyOn', false) || S.screen === 'ck' || S.screen === 'test') return;   // never over a game or a test
+    if (!initData || store.get('notifyOn', false) || S.screen === 'ck' || S.screen === 'cs' || S.screen === 'test') return;   // never over a game or a test
     const ask = store.get('notifyAsk', { n: 0, at: 0 });
     if (ask.n >= 2 || Date.now() - ask.at < 3 * 86400000) return;
     store.set('notifyAsk', { n: ask.n + 1, at: Date.now() });
@@ -1366,6 +1803,32 @@
       case 'ckshare': ckShare(); break;
       case 'ckcopy': ckCopy(); break;
       case 'cknewgame': S.ck = null; S.ckLobby = null; render(); break;
+      case 'games': stopTimers(); go('games'); break;
+      case 'cs': stopTimers(); S.csBoard = null; S.csLobby = null; go('cs'); break;
+      case 'cslvl': S.csLevel = b.dataset.l; store.set('csLevel', S.csLevel); renderCs(); break;
+      case 'cscolor': S.csColor = b.dataset.c; store.set('csColor', S.csColor); renderCs(); break;
+      case 'csstart': csNew(b.dataset.l, b.dataset.c); render(); break;
+      case 'csagain': csNew(S.cs.level, S.cs.color); render(); break;
+      case 'cslevels': if (S.cs && !S.cs.over && S.cs.last) { confirmBox(t('ckQuitQ'), ok => { if (ok) { S.cs = null; render(); } }); } else { S.cs = null; render(); } break;
+      case 'csresign': {
+        const G = S.cs; if (!G) break;
+        if (G.online) {
+          const go2 = async () => { try { const r = await ckApi('cs_resign', { id: G.id }); if (r.game) { if (r.game.status === 'over' && r.game.result === null) { S.cs = null; render(); } else csOpen(r.game); } } catch (e) { toast(t('ckErrNet')); } };
+          if (G.status === 'waiting') go2(); else confirmBox(t('ckResignQ'), ok => { if (ok) go2(); });
+        } else confirmBox(t('ckResignQ'), ok => { if (ok && S.cs && !S.cs.over) { S.cs.over = 'lose'; S.cs.reason = 'resign'; render(); } });
+        break;
+      }
+      case 'cssq': csTap(+b.dataset.i); break;
+      case 'cspromo': { const G = S.cs; if (!G || !G.promo) break; const p = +b.dataset.p, pr = G.promo; G.promo = null; if (!p) { G.sel = null; render(); break; } const m = CH.moves(G.s).find(x => x.from === pr.from && x.to === pr.to && x.promo === p); if (m) { render(); csPlay(m); } break; }
+      case 'cstab': S.csTab = b.dataset.t; clearInterval(S.csLobbyTimer); S.csLobbyTimer = null; renderCs(); break;
+      case 'csfriend': csStartOnline('cs_new', { color: b.dataset.c }); break;
+      case 'csopen': csStartOnline('cs_new', { color: 'random', open: true }); break;
+      case 'csinvite': csStartOnline('cs_invite', { target: b.dataset.id, color: 'random' }); break;
+      case 'csjoin': csStartOnline('cs_join', { id: b.dataset.id }); break;
+      case 'csresume': if (S.csLobby && S.csLobby.mine) csOpen(S.csLobby.mine); break;
+      case 'csshare': csShare(); break;
+      case 'cscopy': csCopy(); break;
+      case 'csnewgame': S.cs = null; S.csLobby = null; render(); break;
       case 'share': share(); break;
       case 'notify': setNotify(b.dataset.on === '1'); break;
       case 'pick': {
@@ -1405,12 +1868,21 @@
   render();
   (() => {
     const sp = (tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param) || '';
-    const m = (new URLSearchParams(location.search).get('ck') || (sp.startsWith('ck_') ? sp.slice(3) : '')).match(/^[a-z0-9]{8}$/);
+    const q = new URLSearchParams(location.search);
+    const cs = (q.get('cs') || (sp.startsWith('cs_') ? sp.slice(3) : '')).match(/^[a-z0-9]{8}$/);
+    if (cs) {
+      S.csTab = 'friend'; S.screen = 'cs';
+      if (initData) csStartOnline('cs_join', { id: cs[0] }); else { render(); toast(t('ckNeedTg')); }
+      return;
+    }
+    const m = (q.get('ck') || (sp.startsWith('ck_') ? sp.slice(3) : '')).match(/^[a-z0-9]{8}$/);
     if (!m) {
       // Buttons in the bot's section messages: ?go=test | geo | ck
       const g = new URLSearchParams(location.search).get('go') || (sp.startsWith('go_') ? sp.slice(3) : '');
       if (g === 'test') { S.mode = 'full'; go('intro'); }
       else if (g === 'ck') { S.ckTab = 'bot'; go('ck'); }
+      else if (g === 'cs') { S.csTab = 'bot'; go('cs'); }
+      else if (g === 'games') go('games');
       else if (g === 'geo') { const h = document.getElementById('sec-geo'); if (h) h.scrollIntoView({ block: 'start' }); }
       return;
     }

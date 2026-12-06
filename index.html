@@ -484,6 +484,35 @@ h1.big{flex:none;font-size:46px;font-weight:900;line-height:1.02;letter-spacing:
 body.has-bnav .toast{bottom:calc(104px + env(safe-area-inset-bottom,0px))}
 body.has-bnav #app{padding-bottom:calc(112px + env(safe-area-inset-bottom,0px))}
 @media (max-width:360px){h1.big{font-size:40px}.hero2 .ct{font-size:22px}.hero2 .hic{width:58px;height:58px}.plist .nav.pill .ct{font-size:18px}}
+
+/* ===== Chess board ===== */
+.csb .cks{position:relative;cursor:pointer}
+.csb .cks.l{background:#f0dcc0}.csb .cks.d{background:#b58863}
+.csb .cks.last.l{background:#ead07e}.csb .cks.last.d{background:#c7a24e}
+.csb .cks.sel{background-image:linear-gradient(rgba(123,92,240,.42),rgba(123,92,240,.42))}
+.csb .cks.chk{background-image:radial-gradient(circle,rgba(255,40,40,.95) 0,rgba(255,60,60,.55) 38%,rgba(255,60,60,0) 72%)}
+.csb .cks.tgt.mv::after{inset:37%;background:rgba(36,24,80,.30);box-shadow:none}
+.csb .cks.tgt.cap::after{inset:3%;background:none;box-shadow:inset 0 0 0 4px rgba(36,24,80,.34)}
+.csb em{position:absolute;font-style:normal;font-size:clamp(8px,2.4vw,11px);font-weight:800;line-height:1;pointer-events:none;opacity:.85}
+.csb em.rk{left:3px;top:3px}.csb em.fl{right:3px;bottom:2px}
+.csb .cks.l em{color:#a87b57}.csb .cks.d em{color:#f4e3cb}
+.csp{position:absolute;width:12.5%;height:12.5%;pointer-events:none;z-index:1;transition:left .25s ease,top .25s ease,opacity .25s,transform .2s}
+.csp svg{width:100%;height:100%;display:block;filter:drop-shadow(0 2px 1px rgba(0,0,0,.28))}
+.csp.sel{transform:translateY(-3px) scale(1.06);z-index:2}
+.csp.gone{opacity:0;transform:scale(.5)}
+.ckst.chk{color:#e5484d}
+.cscap{display:flex;align-items:center;min-height:22px;margin:0 auto 6px;width:min(100%,440px);padding-left:4px}
+.cscap i{width:22px;height:22px;margin-right:-7px;flex:none}.cscap i svg{width:100%;height:100%;display:block}
+.cscap b{margin-left:12px;font-size:13px;font-weight:800;color:var(--muted)}
+.cspromo{position:fixed;z-index:25;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom,0px));width:min(420px,calc(100% - 32px));
+  display:flex;flex-direction:column;align-items:center;gap:10px;background:var(--card);border-radius:22px;padding:16px;box-shadow:0 12px 36px rgba(40,20,110,.28)}
+.cspromo>div{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;width:100%}
+.cspromo>div button{border:0;border-radius:16px;background:var(--card2);aspect-ratio:1;padding:6px;min-width:0}
+.cspromo>div button svg{width:100%;height:100%;display:block}
+.cskic{display:block;width:46px;height:46px}.cskic svg{width:100%;height:100%;display:block}
+.plist .pill.c-cs{--g1:#93a6ff;--g2:#f3b4d6;--d:#5868e6}
+@media (prefers-reduced-motion:reduce){.csp{transition:none}}
+.btn.wait-share{width:100%}
 </style>
 </head>
 <body>
@@ -492,8 +521,9 @@ body.has-bnav #app{padding-bottom:calc(112px + env(safe-area-inset-bottom,0px))}
 </defs></svg>
 <main id="app"></main>
 <script src="gen.js?v=16"></script>
-<script src="i18n.js?v=25"></script>
+<script src="i18n.js?v=27"></script>
 <script src="ck.js?v=1"></script>
-<script src="app.js?v=26"></script>
+<script src="ch.js?v=1"></script>
+<script src="app.js?v=27"></script>
 </body>
 </html>
