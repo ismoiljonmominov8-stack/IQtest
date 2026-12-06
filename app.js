@@ -540,7 +540,7 @@
     let note = sc.cal ? t('calibrated', { n: sc.n }) : R.offline ? t('offline') : t('provisional', { n: sc.n, m: CONFIG.MIN_NORM_N });
     const extra = [];
     let rankNote = '';
-    if (!S.ranked) extra.push(S.startNote === 'rate_limited' ? t('rateLimited') : t('notRanked'));
+    if (!S.ranked) extra.push(S.startNote === 'rate_limited' ? esc(limitMsg(false)) : t('notRanked'));
     else if (!R.inTime) extra.push(t('timeout'));
     else if (R.improved && R.me) rankNote = t('improved', { r: R.me.rank });
     else if (R.counted && R.me) rankNote = t('notImproved', { iq: computeIQ(R.me.raw, S.mode, R.hist).iq });
@@ -578,7 +578,7 @@
     }).join('');
     const extra = [];
     let rankNote = '';
-    if (!S.ranked) extra.push(S.startNote === 'rate_limited' ? t('rateLimited') : t('notRanked'));
+    if (!S.ranked) extra.push(S.startNote === 'rate_limited' ? esc(limitMsg(false)) : t('notRanked'));
     else if (!R.inTime) extra.push(t('timeout'));
     else if (R.improved && R.me) rankNote = t('improved', { r: R.me.rank });
     else if (R.counted && R.me) rankNote = t('geoNotImproved', { r: R.me.raw });
@@ -1118,9 +1118,21 @@
     render();
   }
 
+  // Start limit (50 per mode per 5 hours): ask the server when the next start frees up.
+  async function limitTime(mode) {
+    try {
+      const b = await api('board', { mode });
+      const at = b && b.limit && b.limit.retry_at ? new Date(b.limit.retry_at) : null;
+      if (!at || isNaN(at)) return '';
+      const hm = at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+      return at.toDateString() === new Date().toDateString() ? hm : hm + ' (' + t('tmrw') + ')';
+    } catch (e) { return ''; }
+  }
+  const limitMsg = quiz => t(quiz ? 'limitBaseQuiz' : 'limitBase') + ' ' + (S.limitT ? t('limitAt', { t: S.limitT }) : t('limitLater'));
+
   async function startTest() {
     app.innerHTML = `<div class="loading">${t('loadingTest')}</div>`;
-    S.ranked = false; S.attempt = null; S.startNote = null;
+    S.ranked = false; S.attempt = null; S.startNote = null; S.limitT = '';
     let items = null;
     if (isQuizMode(S.mode)) {
       // Questions always come from the server; without Telegram login they are unranked practice.
@@ -1132,7 +1144,8 @@
         if (!r.guest) { S.attempt = r.attempt; S.ranked = true; }
       } catch (e) {
         S.startNote = e.code || 'network';
-        app.innerHTML = `${top(t(S.mode))}<div class="loading">${t(S.startNote === 'rate_limited' ? 'rateLimited' : 'serverErr')}</div>
+        if (S.startNote === 'rate_limited') S.limitT = await limitTime(S.mode);
+        app.innerHTML = `${top(t(S.mode))}<div class="loading">${S.startNote === 'rate_limited' ? esc(limitMsg(true)) : t('serverErr')}</div>
           <div class="actions"><button class="btn primary" data-act="start">${t('retry')}</button><button class="btn" data-act="menu">${t('menu')}</button></div>`;
         return;
       }
@@ -1140,7 +1153,7 @@
       try {
         const r = await api('start', { mode: S.mode });
         items = r.items; S.attempt = r.attempt; S.ranked = true;
-      } catch (e) { S.startNote = e.code || 'network'; }
+      } catch (e) { S.startNote = e.code || 'network'; if (S.startNote === 'rate_limited') S.limitT = await limitTime(S.mode); }
     }
     if (!items) items = G.buildTest(S.mode);   // outside Telegram or server down: local, unranked
     S.items = items;
