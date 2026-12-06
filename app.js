@@ -328,7 +328,7 @@
         ${pill('c-quick', 'intro', 'data-m="quick"', 'quick', t('quick'), t('quickShort'))}
         ${pill('c-board', 'board', '', 'board', t('board'), t('boardShort'))}
       </div>
-      <h2 class="sec">${t('geoSection')}</h2>
+      <h2 class="sec" id="sec-geo">${t('geoSection')}</h2>
       <div class="plist">
         ${pill('c-geo', 'intro', 'data-m="geo"', 'geo', t('geo'), t('geoShort'))}
         ${pill('c-flag', 'intro', 'data-m="flag"', 'flag', t('flag'), t('flagShort'))}
@@ -1406,7 +1406,14 @@
   (() => {
     const sp = (tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param) || '';
     const m = (new URLSearchParams(location.search).get('ck') || (sp.startsWith('ck_') ? sp.slice(3) : '')).match(/^[a-z0-9]{8}$/);
-    if (!m) return;
+    if (!m) {
+      // Buttons in the bot's section messages: ?go=test | geo | ck
+      const g = new URLSearchParams(location.search).get('go') || (sp.startsWith('go_') ? sp.slice(3) : '');
+      if (g === 'test') { S.mode = 'full'; go('intro'); }
+      else if (g === 'ck') { S.ckTab = 'bot'; go('ck'); }
+      else if (g === 'geo') { const h = document.getElementById('sec-geo'); if (h) h.scrollIntoView({ block: 'start' }); }
+      return;
+    }
     S.ckTab = 'friend'; S.screen = 'ck';
     if (initData) ckStartOnline('ck_join', { id: m[0] }); else { render(); toast(t('ckNeedTg')); }
   })();
