@@ -29,7 +29,9 @@
     start: 0, deadline: 0, timer: null, memTimer: null, revealed: false,
     age: store.get('age', null), result: null,
     showName: store.get('showName', false), theme: store.get('theme', 'auto'), ranked: false, attempt: null, startNote: null,
-    boardMode: 'full', board: null, boardErr: false, boardAt: null, boardTimer: null, boardBusy: false
+    boardMode: 'full', board: null, boardErr: false, boardAt: null, boardTimer: null, boardBusy: false,
+    // tournament: room view, room chat, game chats (by game id), games already opened, muted names
+    tn: null, tnId: null, tnMsgs: [], tnSince: 0, gMsgs: {}, gSince: {}, tnOpened: new Set(), tnMute: new Set(), chatSeen: {}, chatOpen: {}, tnSize: 4
   };
   // Login data is trusted only inside a real Telegram window (app webview or web.telegram.org frame).
   // A copied link that carries someone else's #tgWebAppData opened in a browser is treated as a guest.
@@ -228,8 +230,10 @@
   const iqClass = iq => iq < 85 ? 'c1' : iq < 115 ? 'c2' : iq < 130 ? 'c3' : 'c4';
 
   /* ---------------- Server ---------------- */
-  async function api(action, payload) {
-    const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 15000);
+  // ms: how long to wait for an answer. Waiting requests (game and tournament state) are held by the
+  // server for up to 20 s until something changes, so they get longer than the usual 15 s.
+  async function api(action, payload, ms) {
+    const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), ms || 15000);
     try {
       const r = await fetch(CONFIG.API_URL, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: ctl.signal,
@@ -733,16 +737,16 @@
         ${colors}
         <button class="btn primary ckstart" data-act="ckfriend" data-c="${col}">🔗 ${t('ckFriendGo')}</button>
         <p class="muted small">${t('ckTimeNote')}</p>`;
-      else body = `<div id="cklobby">${ckLobbyHTML()}</div>`;
+      else body = `<div id="cklobby">${tab === 'tn' ? tnTabHTML('ck') : ckLobbyHTML()}</div>`;
       app.innerHTML = `${top(t('ck'))}
-        <div class="tabs cktabs">${['bot', 'friend', 'live'].map(x => `<button class="${x === tab ? 'on' : ''}" data-act="cktab" data-t="${x}">${t('ckTab_' + x)}</button>`).join('')}</div>
+        <div class="tabs cktabs">${['bot', 'friend', 'live', 'tn'].map(x => `<button class="${x === tab ? 'on' : ''}" data-act="cktab" data-t="${x}">${t('ckTab_' + x)}</button>`).join('')}</div>
         ${body}
         <h2 class="sec">🏆 ${t('ckRank')}</h2>
         ${ckRankHTML()}
         <h2 class="sec">${t('ckRulesT')}</h2>
         <ol class="rules"><li>${t('ckR1')}</li><li>${t('ckR2')}</li><li>${t('ckR3')}</li><li>${t('ckR4')}</li></ol>`;
       if (!S.ckBoard && !S.ckBoardLoading) ckLoadBoard();
-      if (tab === 'live' && initData) ckLobbyStart();
+      if ((tab === 'live' || tab === 'tn') && initData) ckLobbyStart();
       return;
     }
     if (G.online && G.status === 'waiting') { renderCkWait(); ckPoll(); return; }
@@ -754,16 +758,17 @@
     const endSub = !G.over ? '' : G.online ? t('ckEnd_' + (G.reason || 'nomoves') + (G.over === 'win' ? 'W' : G.over === 'lose' ? 'L' : ''), { n: G.opp && G.opp.name ? esc(G.opp.name) : '—' }) + (G.ranked ? ' ' + t('ckRanked') : '')
       : t(G.over === 'win' ? 'ckWinSub' : G.over === 'lose' ? 'ckLoseSub' : 'ckDrawSub');
     app.innerHTML = `${top(t('ck'))}
-      <div class="ckbar${G.online ? ' on' : ''}">${G.online ? `<span class="ckchip ckopp">👤 ${esc((G.opp && G.opp.name) || '—')}</span>` : `<span class="ckchip">${t('ck_' + G.level)}</span>`}<span class="ckchip"><i class="ckdot ${G.me === 1 ? 'w' : 'b'}"></i>${t(G.me === 1 ? 'ckc_white' : 'ckc_black')}</span><span class="ckst ${G.turn === G.me && !G.over ? 'me' : ''}">${status}</span>
+      <div class="ckbar${G.online ? ' on' : ''}">${G.online ? `<span class="ckchip ckopp">${G.tourney ? '🏆' : '👤'} ${esc((G.opp && G.opp.name) || '—')}</span>` : `<span class="ckchip">${t('ck_' + G.level)}</span>`}<span class="ckchip"><i class="ckdot ${G.me === 1 ? 'w' : 'b'}"></i>${t(G.me === 1 ? 'ckc_white' : 'ckc_black')}</span><span class="ckst ${G.turn === G.me && !G.over ? 'me' : ''}">${status}</span>
         ${G.online && !G.over ? `<span class="ckchip ckclock${G.turn === G.me ? ' me' : ''}" id="ckclock">⏱ ${ckClock(G)}</span>` : ''}
         <span class="ckcount"><i class="ckdot w"></i>${caps(1)} <i class="ckdot b"></i>${caps(-1)}</span></div>
       <div class="ckwrap"><div class="ckb" id="ckb">${ckBoardHTML()}</div></div>
       ${G.over ? `<div class="ckend ${G.over}"><div class="pet-big" aria-hidden="true"><div class="${G.over === 'win' ? 'pet-walkbig' : 'pet-read'}"></div></div>
         <b>${status}</b><span>${endSub}</span></div>` : ''}
       <div class="ckact">
-        ${G.over ? `<button class="btn primary" data-act="${G.online ? 'cknewgame' : 'ckagain'}">${t(G.online ? 'ckNewGame' : 'ckAgain')}</button>` : `<button class="btn ghost" data-act="ckresign">${t('ckResign')}</button>`}
-        ${G.online ? (G.over ? `<button class="btn ghost" data-act="menu">${t('menu')}</button>` : '') : `<button class="btn ghost" data-act="cklevels">${t('ckChange')}</button>`}
-      </div>`;
+        ${G.tourney ? tnGameButtons(G, 'ckresign') : `${G.over ? `<button class="btn primary" data-act="${G.online ? 'cknewgame' : 'ckagain'}">${t(G.online ? 'ckNewGame' : 'ckAgain')}</button>` : `<button class="btn ghost" data-act="ckresign">${t('ckResign')}</button>`}
+        ${G.online ? (G.over ? `<button class="btn ghost" data-act="menu">${t('menu')}</button>` : '') : `<button class="btn ghost" data-act="cklevels">${t('ckChange')}</button>`}`}
+      </div>${G.tourney && G.over ? `<p class="muted small tnback">${t('tnAutoBack')}</p>` : ''}`;
+    if (G.tourney && G.over) tnReturnSoon('ck', G);
     if (G.online) { if (!G.over) { ckPoll(); ckTickStart(); } }
     else if (!G.over && G.turn !== G.me && !G.busy) ckBot();
   }
@@ -865,7 +870,8 @@
     if (capCell !== undefined) { const c = G.pieces.find(x => x.cell === capCell); const co = c && el.querySelector(`.ckp[data-pid="${c.id}"]`); if (co) co.classList.add('gone'); }
   }
   /* ---- playing against real people (friend link, lobby) ---- */
-  const ckApi = (action, extra) => api(action, Object.assign({ lang: S.lang, show: !!S.showName }, extra || {}));
+  const ckApi = (action, extra, ms) => api(action, Object.assign({ lang: S.lang, show: !!S.showName }, extra || {}), ms);
+  const WAIT_MS = 30000;   // for state requests the server holds open (see api)
   // Opens the Mini App itself (BotFather: Main Mini App), straight into this game.
   const ckLink = id => `https://t.me/IQvsAIbot?start=ck_${id}`;   // via the bot chat: its reply button opens the exact game
   // Connecting screen between the two players: 'make' (creating), 'join' (joining), 'ok' (both in).
@@ -894,7 +900,7 @@
   function ckFromServer(v) {
     const over = v.status !== 'over' ? null : v.result === null ? 'cancel' : v.result === 0 ? 'draw' : v.result === v.me ? 'win' : 'lose';
     return { online: true, id: v.id, version: v.version, me: v.me, b: v.board, turn: v.turn, last: v.last, plies: v.plies,
-      status: v.status, over, reason: v.reason, opp: v.opp, left: v.left, leftAt: Date.now(), ranked: v.ranked, creator: v.creator, open: v.open,
+      status: v.status, over, reason: v.reason, opp: v.opp, left: v.left, leftAt: Date.now(), ranked: v.ranked, creator: v.creator, open: v.open, tourney: tnAdopt(v),
       sel: null, selId: null, steps: [], busy: false, pieces: v.board.map((p, i) => p ? { id: i, cell: i, v: p } : null).filter(Boolean) };
   }
   function ckOpen(v) {   // show a game the server sent
@@ -904,7 +910,7 @@
     if (S.ck.over) haptic('notificationOccurred', S.ck.over === 'win' ? 'success' : 'warning');
     render();
   }
-  const ckErr = e => toast(t(e === 'taken' ? 'ckErrTaken' : e === 'ended' ? 'ckErrEnded' : e === 'not_found' ? 'ckErrNotFound' : e === 'offline' ? 'ckErrOffline' : e === 'busy' ? 'ckErrBusy' : 'ckErrNet'));
+  const ckErr = e => toast(t(e === 'taken' ? 'ckErrTaken' : e === 'ended' ? 'ckErrEnded' : e === 'not_found' ? 'ckErrNotFound' : e === 'offline' ? 'ckErrOffline' : e === 'busy' ? 'ckErrBusy' : e === 'in_tourney' ? 'tnErr_in_tourney' : 'ckErrNet'));
   async function ckStartOnline(kind, extra) {
     if (S.ckWaitingReq) return; S.ckWaitingReq = true;
     const joining = kind === 'ck_join';
@@ -915,7 +921,7 @@
     try { r = await ckApi(kind, extra); if (r.error && !r.game) err = r.error; } catch (e) { err = e.code || 'net'; }
     await new Promise(x => setTimeout(x, Math.max(0, 900 - (Date.now() - t0))));   // no flicker on fast networks
     S.ckWaitingReq = false;
-    if (err) { ckConn(null); ckErr(err); return; }
+    if (err) { ckConn(null); ckErr(err); if (err === 'in_tourney' && r && r.tourney) tnEnter(r.tourney); return; }
     if (r.error === 'busy') toast(t('ckErrBusy'));
     const v = r.game;
     if (v.game === 'cs') { ckConn(null); S.screen = 'cs'; csOpen(v); return; }
@@ -987,7 +993,8 @@
     while (S.screen === 'ck' && S.ck && S.ck.online && !S.ck.over) {
       const G = S.ck;
       try {
-        const r = await ckApi('ck_state', { id: G.id, v: G.version });
+        const r = await ckApi('ck_state', { id: G.id, v: G.version, since: G.tourney ? (S.gSince[G.id] || 0) : undefined }, WAIT_MS);
+        if (r.msgs && r.msgs.length) tnAddMsgs(G.id, r.msgs);
         fails = 0;
         if (S.ck === G && r.game) await ckApplyServer(r.game);
         else if (r.error) { ckErr(r.error); break; }
@@ -1080,10 +1087,10 @@
   function ckLobbyStart() {
     if (S.ckLobbyTimer) return;
     const tick = async () => {
-      if (S.screen !== 'ck' || S.ck || S.ckTab !== 'live') { clearInterval(S.ckLobbyTimer); S.ckLobbyTimer = null; return; }
-      try { S.ckLobby = await ckApi('ck_lobby'); } catch (e) { if (!S.ckLobby) S.ckLobby = { online: [], open: [], invites: [], mine: null }; }
+      if (S.screen !== 'ck' || S.ck || (S.ckTab !== 'live' && S.ckTab !== 'tn')) { clearInterval(S.ckLobbyTimer); S.ckLobbyTimer = null; return; }
+      try { S.ckLobby = await ckApi('ck_lobby'); } catch (e) { if (!S.ckLobby) S.ckLobby = { online: [], open: [], invites: [], mine: null, tourneys: [], tmine: null }; }
       const el = document.getElementById('cklobby');
-      if (el && S.screen === 'ck' && !S.ck) el.innerHTML = ckLobbyHTML();
+      if (el && S.screen === 'ck' && !S.ck) el.innerHTML = S.ckTab === 'tn' ? tnTabHTML('ck') : ckLobbyHTML();
     };
     tick(); S.ckLobbyTimer = setInterval(tick, 4000);
   }
@@ -1199,9 +1206,9 @@
         ${colors}
         <button class="btn primary ckstart" data-act="csfriend" data-c="${col}">🔗 ${t('ckFriendGo')}</button>
         <p class="muted small">${t('ckTimeNote')}</p>`;
-      else body = `<div id="cslobby">${csLobbyHTML()}</div>`;
+      else body = `<div id="cslobby">${tab === 'tn' ? tnTabHTML('cs') : csLobbyHTML()}</div>`;
       app.innerHTML = `${top(t('cs'))}
-        <div class="tabs cktabs">${['bot', 'friend', 'live'].map(x => `<button class="${x === tab ? 'on' : ''}" data-act="cstab" data-t="${x}">${t('ckTab_' + x)}</button>`).join('')}</div>
+        <div class="tabs cktabs">${['bot', 'friend', 'live', 'tn'].map(x => `<button class="${x === tab ? 'on' : ''}" data-act="cstab" data-t="${x}">${t('ckTab_' + x)}</button>`).join('')}</div>
         ${body}
         <h2 class="sec">🏆 ${t('csRank')}</h2>
         ${csRankHTML()}
@@ -1209,7 +1216,7 @@
         <ol class="rules"><li>${t('csR1')}</li><li>${t('csR2')}</li><li>${t('csR3')}</li><li>${t('csR4')}</li></ol>
         <p class="muted small">${t('csCredit')}</p>`;
       if (!S.csBoard && !S.csBoardLoading) csLoadBoard();
-      if (tab === 'live' && initData) csLobbyStart();
+      if ((tab === 'live' || tab === 'tn') && initData) csLobbyStart();
       return;
     }
     if (G.online && G.status === 'waiting') { renderCsWait(); csPoll(); return; }
@@ -1221,7 +1228,7 @@
     const oppName = G.online ? esc((G.opp && G.opp.name) || '—') : '🤖 ' + t('ck_' + G.level);
     const endSub = !G.over ? '' : csEndText(G);
     app.innerHTML = `${top(t('cs'))}
-      <div class="ckbar${G.online ? ' on' : ''}"><span class="ckchip ckopp">${G.online ? '👤 ' : ''}${oppName}</span><span class="ckchip"><i class="ckdot ${G.me === 1 ? 'w' : 'b'}"></i>${t(G.me === 1 ? 'ckc_white' : 'ckc_black')}</span><span class="ckst ${G.s.t === G.me && !G.over ? 'me' : ''}${check ? ' chk' : ''}">${status}</span>
+      <div class="ckbar${G.online ? ' on' : ''}"><span class="ckchip ckopp">${G.online ? (G.tourney ? '🏆 ' : '👤 ') : ''}${oppName}</span><span class="ckchip"><i class="ckdot ${G.me === 1 ? 'w' : 'b'}"></i>${t(G.me === 1 ? 'ckc_white' : 'ckc_black')}</span><span class="ckst ${G.s.t === G.me && !G.over ? 'me' : ''}${check ? ' chk' : ''}">${status}</span>
         ${G.online && !G.over ? `<span class="ckchip ckclock${G.s.t === G.me ? ' me' : ''}" id="ckclock">⏱ ${ckClock(G)}</span>` : ''}</div>
       ${csCapRow(-G.me, G)}
       <div class="ckwrap"><div class="ckb csb" id="csb">${csBoardHTML()}</div></div>
@@ -1230,9 +1237,10 @@
       ${G.over ? `<div class="ckend ${G.over}"><div class="pet-big" aria-hidden="true"><div class="${G.over === 'win' ? 'pet-walkbig' : 'pet-read'}"></div></div>
         <b>${status}</b><span>${endSub}</span></div>` : ''}
       <div class="ckact">
-        ${G.over ? `<button class="btn primary" data-act="${G.online ? 'csnewgame' : 'csagain'}">${t(G.online ? 'ckNewGame' : 'ckAgain')}</button>` : `<button class="btn ghost" data-act="csresign">${t('ckResign')}</button>`}
-        ${G.online ? (G.over ? `<button class="btn ghost" data-act="menu">${t('menu')}</button>` : '') : `<button class="btn ghost" data-act="cslevels">${t('ckChange')}</button>`}
-      </div>`;
+        ${G.tourney ? tnGameButtons(G, 'csresign') : `${G.over ? `<button class="btn primary" data-act="${G.online ? 'csnewgame' : 'csagain'}">${t(G.online ? 'ckNewGame' : 'ckAgain')}</button>` : `<button class="btn ghost" data-act="csresign">${t('ckResign')}</button>`}
+        ${G.online ? (G.over ? `<button class="btn ghost" data-act="menu">${t('menu')}</button>` : '') : `<button class="btn ghost" data-act="cslevels">${t('ckChange')}</button>`}`}
+      </div>${G.tourney && G.over ? `<p class="muted small tnback">${t('tnAutoBack')}</p>` : ''}`;
+    if (G.tourney && G.over) tnReturnSoon('cs', G);
     if (G.online) { if (!G.over) { csPoll(); csTickStart(); } }
     else if (!G.over && G.s.t !== G.me && !G.busy) csBot();
   }
@@ -1366,7 +1374,7 @@
   function csFromServer(v) {
     const over = v.status !== 'over' ? null : v.result === null ? 'cancel' : v.result === 0 ? 'draw' : v.result === v.me ? 'win' : 'lose';
     return { online: true, id: v.id, version: v.version, me: v.me, s: v.board, last: v.last, plies: v.plies,
-      status: v.status, over, reason: v.reason, opp: v.opp, left: v.left, leftAt: Date.now(), ranked: v.ranked, creator: v.creator, open: v.open,
+      status: v.status, over, reason: v.reason, opp: v.opp, left: v.left, leftAt: Date.now(), ranked: v.ranked, creator: v.creator, open: v.open, tourney: tnAdopt(v),
       sel: null, promo: null, busy: false, pieces: csPiecesOf(v.board.b) };
   }
   function csOpen(v) {
@@ -1386,7 +1394,7 @@
     try { r = await ckApi(kind, extra); if (r.error && !r.game) err = r.error; } catch (e) { err = e.code || 'net'; }
     await new Promise(x => setTimeout(x, Math.max(0, 900 - (Date.now() - t0))));
     S.csWaitingReq = false;
-    if (err) { csConn(null); ckErr(err); return; }
+    if (err) { csConn(null); ckErr(err); if (err === 'in_tourney' && r && r.tourney) tnEnter(r.tourney); return; }
     if (r.error === 'busy') toast(t('ckErrBusy'));
     const v = r.game;
     if (v.game !== 'cs') { csConn(null); S.screen = 'ck'; ckOpen(v); return; }
@@ -1444,7 +1452,8 @@
     while (S.screen === 'cs' && S.cs && S.cs.online && !S.cs.over) {
       const G = S.cs;
       try {
-        const r = await ckApi('cs_state', { id: G.id, v: G.version });
+        const r = await ckApi('cs_state', { id: G.id, v: G.version, since: G.tourney ? (S.gSince[G.id] || 0) : undefined }, WAIT_MS);
+        if (r.msgs && r.msgs.length) tnAddMsgs(G.id, r.msgs);
         fails = 0;
         if (S.cs === G && r.game) await csApplyServer(r.game);
         else if (r.error) { ckErr(r.error); break; }
@@ -1526,16 +1535,354 @@
   function csLobbyStart() {
     if (S.csLobbyTimer) return;
     const tick = async () => {
-      if (S.screen !== 'cs' || S.cs || S.csTab !== 'live') { clearInterval(S.csLobbyTimer); S.csLobbyTimer = null; return; }
-      try { S.csLobby = await ckApi('cs_lobby'); } catch (e) { if (!S.csLobby) S.csLobby = { online: [], open: [], invites: [], mine: null }; }
+      if (S.screen !== 'cs' || S.cs || (S.csTab !== 'live' && S.csTab !== 'tn')) { clearInterval(S.csLobbyTimer); S.csLobbyTimer = null; return; }
+      try { S.csLobby = await ckApi('cs_lobby'); } catch (e) { if (!S.csLobby) S.csLobby = { online: [], open: [], invites: [], mine: null, tourneys: [], tmine: null }; }
       const el = document.getElementById('cslobby');
-      if (el && S.screen === 'cs' && !S.cs) el.innerHTML = csLobbyHTML();
+      if (el && S.screen === 'cs' && !S.cs) el.innerHTML = S.csTab === 'tn' ? tnTabHTML('cs') : csLobbyHTML();
     };
     tick(); S.csLobbyTimer = setInterval(tick, 4000);
   }
+  /* ---------------- Tournaments: waiting room, draw, bracket, chat ---------------- */
+  // The server runs the tournament; the phone shows the room, opens my games and carries the chat.
+  const tnLink = id => `https://t.me/IQvsAIbot?start=tn_${id}`;
+  const TN_ON = ['waiting', 'countdown', 'running'];
+  const tnActive = () => !!(S.tnId && (!S.tn || TN_ON.includes(S.tn.status)));
+  const TNERR = ['in_tourney', 'started', 'ended', 'full', 'not_found', 'bad_size'];
+  const tnErr = e => (TNERR.includes(e) ? toast(t('tnErr_' + e)) : ckErr(e));
+  // A tournament game arrived from the server: follow its tournament (room, chat, next games).
+  function tnAdopt(v) {
+    if (!v || !v.tourney) return null;
+    if (S.tnId !== v.tourney) tnAttach(v.tourney);
+    S.tnOpened.add(v.id);
+    return v.tourney;
+  }
+  function tnClear() {
+    S.tnId = null; S.tn = null; S.tnMsgs = []; S.tnSince = 0; S.gMsgs = {}; S.gSince = {}; S.tnOpened = new Set(); S.tnMute = new Set(); S.chatSeen = {}; S.chatOpen = {};
+    clearInterval(S.tnCdT); S.tnCdT = null;
+    chatRender();
+  }
+  function tnAttach(id) {   // start following a tournament without changing the screen
+    if (S.tnId === id) return;
+    tnClear(); S.tnId = id;
+    tnPoll();
+  }
+  function tnEnter(id, r) {   // open the room
+    if (S.tnId !== id) { tnAttach(id); S.chatOpen.room = true; }   // the room chat starts open, game chats closed
+    S.screen = 'tn';
+    if (r) tnApply(id, r);
+    render();
+    tnPoll();
+  }
+  function tnShowRoom() {
+    if (!S.tnId) { go('games'); return; }
+    S.screen = 'tn'; render(); tnPoll();
+    tnMaybeOpen();
+  }
+  async function tnPoll() {
+    const id = S.tnId;
+    if (!id || S.tnPolling === id) return;
+    S.tnPolling = id;
+    let fails = 0;
+    while (S.tnId === id && (!S.tn || TN_ON.includes(S.tn.status))) {
+      try {
+        const r = await ckApi('tn_state', { id, sig: S.tn ? S.tn.sig : '', since: S.tnSince }, WAIT_MS);
+        if (S.tnId !== id) break;
+        fails = 0;
+        if (r.error) { if (r.error === 'not_found') { tnClear(); if (S.screen === 'tn') go('games'); } break; }
+        tnApply(id, r);
+      } catch (e) {
+        if (S.tnId !== id) break;
+        if (++fails > 2) toast(t('ckErrNet'));
+        await new Promise(x => setTimeout(x, Math.min(8000, 2000 * fails)));
+      }
+    }
+    if (S.tnPolling === id) S.tnPolling = null;
+  }
+  function tnApply(id, r) {
+    if (S.tnId !== id || !r || !r.tourney) return;
+    const T = r.tourney, was = S.tn;
+    S.tn = T; S.tnRecvAt = Date.now();
+    const on = TN_ON.includes(T.status);
+    if (!T.member && on) {   // taken out of the waiting room (away too long)
+      const k = T.game === 'cs' ? 'cs' : 'ck';
+      tnClear(); toast(t('tnRemoved'));
+      if (S.screen === 'tn') { S[k + 'Tab'] = 'tn'; go(k); }
+      return;
+    }
+    if (r.msgs && r.msgs.length) tnAddMsgs('room', r.msgs);
+    if (!on) { S.tnMsgs = []; S.gMsgs = {}; }   // the server deletes the chat when the tournament ends
+    if (was && was.status !== T.status) {
+      if (T.status === 'countdown' || T.status === 'running') haptic('notificationOccurred', 'success');
+      if (T.status === 'over') haptic('notificationOccurred', tnIsMe(T, T.winner) ? 'success' : 'warning');
+    }
+    if (S.screen === 'tn') tnRefresh();
+    tnMaybeOpen();
+    chatRender();
+  }
+  const tnIsMe = (T, i) => i !== null && i !== undefined && !!(T.players[i] && T.players[i].me);
+  // My next game is ready: open it, unless the person is in the middle of something else.
+  function tnMaybeOpen() {
+    const v = S.tn && S.tn.myGame;
+    if (!v || v.status !== 'active' || S.tnOpened.has(v.id)) return;
+    // still looking at the result of the last tournament game: it goes back to the room first, then opens this
+    const G = S.screen === 'ck' ? S.ck : S.screen === 'cs' ? S.cs : null;
+    if (G && G.tourney && G.over && G.tnBack) return;
+    tnOpenGame(v);
+  }
+  function tnOpenGame(v) {
+    S.tnOpened.add(v.id);
+    const busyBot = (S.screen === 'ck' && S.ck && !S.ck.online && !S.ck.over) || (S.screen === 'cs' && S.cs && !S.cs.online && !S.cs.over);
+    if (S.screen === 'test' || busyBot) { toast(t('tnYourGame')); return; }
+    haptic('notificationOccurred', 'success');
+    if (v.game === 'cs') { S.cs = csFromServer(v); S.screen = 'cs'; csConn('ok', v.opp && v.opp.name); }
+    else { S.ck = ckFromServer(v); S.screen = 'ck'; ckConn('ok', v.opp && v.opp.name); }
+  }
+  // After a tournament game: back to the room by itself a few seconds later.
+  function tnReturnSoon(kind, G) {
+    if (G.tnBack) return;
+    G.tnBack = setTimeout(() => { if (S.screen === kind && S[kind] === G && S.tnId) tnShowRoom(); }, 5000);
+  }
+  function tnGameButtons(G, resignAct) {
+    return G.over ? `<button class="btn primary" data-act="tnroom">🏆 ${t('tnRoomBtn')}</button>`
+      : `<button class="btn ghost" data-act="${resignAct}">${t('ckResign')}</button><button class="btn ghost" data-act="tnroom">🏆 ${t('tnTitle')}</button>`;
+  }
+  async function tnNew(kind) {
+    if (S.tnBusy) return; S.tnBusy = true;
+    try {
+      const r = await ckApi('tn_new', { game: kind, size: S.tnSize || 4 });
+      if (r.error) { tnErr(r.error); if (r.error === 'in_tourney' && r.id) tnEnter(r.id); return; }
+      haptic('notificationOccurred', 'success');
+      tnEnter(r.tourney.id, r);
+    } catch (e) { tnErr(e.code || 'net'); } finally { S.tnBusy = false; }
+  }
+  async function tnJoin(id) {
+    if (S.tnBusy) return; S.tnBusy = true;
+    try {
+      const r = await ckApi('tn_join', { id });
+      if (r.error) {
+        tnErr(r.error);
+        if (r.error === 'in_tourney' && r.id) tnEnter(r.id);
+        else if (S.screen !== 'ck' && S.screen !== 'cs') go('games');
+        return;
+      }
+      haptic('notificationOccurred', 'success');
+      tnEnter(id, r);
+    } catch (e) { tnErr(e.code || 'net'); if (S.screen !== 'ck' && S.screen !== 'cs') go('games'); } finally { S.tnBusy = false; }
+  }
+  function tnLeave() {
+    const T = S.tn; if (!T) return;
+    confirmBox(t('tnLeaveQ'), async ok => {
+      if (!ok) return;
+      try {
+        const r = await ckApi('tn_leave', { id: T.id });
+        if (r.error) { tnErr(r.error); return; }
+        const k = T.game === 'cs' ? 'cs' : 'ck';
+        tnClear(); S[k + 'Tab'] = 'tn'; S[k] = null; S[k + 'Lobby'] = null; go(k);
+      } catch (e) { toast(t('ckErrNet')); }
+    });
+  }
+  async function tnShare() {
+    const T = S.tn; if (!T) return;
+    if (await gameShareCard('tn', T.id)) return;
+    const link = tnLink(T.id), text = t('tnShareText');
+    if (tg && tg.openTelegramLink) tg.openTelegramLink(`https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(text)}`);
+    else if (navigator.share) navigator.share({ text: text + ' ' + link }).catch(() => { });
+    else tnCopy();
+  }
+  function tnCopy() {
+    if (!S.tn) return;
+    const link = tnLink(S.tn.id);
+    (navigator.clipboard ? navigator.clipboard.writeText(link) : Promise.reject()).then(() => toast(t('ckCopied')), () => toast(link));
+  }
+  // "Turnir" tab in the game setup: create (2, 4 or 8 players) or join an open tournament.
+  function tnTabHTML(kind) {
+    const L = S[kind + 'Lobby'], sz = S.tnSize || 4;
+    const mineId = tnActive() ? S.tnId : L && L.tmine ? L.tmine.id : null;
+    let h = mineId ? `<button class="btn primary ckstart tnresume" data-act="tnback" data-id="${esc(mineId)}">🏆 ${t('tnBack')}</button>` : '';
+    h += `<p class="ckhow">${t('tnHow')}</p>
+      <h2 class="sec">${t('tnPlayers')}</h2>
+      <div class="tnsize">${[2, 4, 8].map(n => `<button class="ckcol-b${n === sz ? ' on' : ''}" data-act="tnsize" data-n="${n}">👥 ${n}</button>`).join('')}</div>
+      <button class="btn primary ckstart" data-act="tnnew" data-g="${kind}"${mineId ? ' disabled' : ''}>🏆 ${t('tnCreate')}</button>
+      <h2 class="sec">${t('tnOpenList')}</h2>`;
+    if (!L) h += `<div class="loading small">…</div>`;
+    else if (!L.tourneys || !L.tourneys.length) h += `<div class="ckempty">${t('tnNone')}</div>`;
+    else h += `<ul class="cklist">${L.tourneys.map(x => `<li><span class="ckwho">🏆 ${esc(x.name)} <span class="muted small">· 👥 ${x.count}/${x.size}</span></span>${x.id === mineId ? `<span class="muted small">${t('you')}</span>` : `<button class="btn primary sm" data-act="tnjoin" data-id="${esc(x.id)}"${mineId ? ' disabled' : ''}>${t('tnJoin')}</button>`}</li>`).join('')}</ul>`;
+    h += `<p class="muted small">${t('tnRules')}</p>`;
+    return h;
+  }
+  /* the room */
+  const tnRoundName = (T, r) => { const left = T.size >> r; return t(left === 2 ? 'tnR_final' : left === 4 ? 'tnR_semi' : 'tnR_quarter'); };
+  const tnLeft = T => Math.max(0, Math.ceil(((T.drawIn || 0) - (Date.now() - (S.tnRecvAt || Date.now()))) / 1000));
+  function renderTn() {
+    const T = S.tn;
+    app.innerHTML = `${top(T ? t(T.game === 'cs' ? 'tnCs' : 'tnCk') : t('tnTitle'))}<div id="tnroom">${T ? tnRoomHTML() : '<div class="loading small">…</div>'}</div>`;
+    tnCdStart();
+  }
+  function tnRefresh() {
+    const el = document.getElementById('tnroom');
+    if (!el) { render(); return; }
+    el.innerHTML = tnRoomHTML();
+    tnCdStart();
+  }
+  function tnCdStart() {
+    if (S.tnCdT || !S.tn || S.tn.status !== 'countdown') return;
+    S.tnCdT = setInterval(() => {
+      const el = document.getElementById('tncd');
+      if (!S.tn || S.tn.status !== 'countdown' || S.screen !== 'tn') { clearInterval(S.tnCdT); S.tnCdT = null; return; }
+      if (el) el.textContent = tnLeft(S.tn);
+    }, 250);
+  }
+  function tnRoomHTML() {
+    const T = S.tn, me = T.players.find(p => p.me);
+    const name = i => (i === null || i === undefined || !T.players[i]) ? null : T.players[i];
+    let head, body = '';
+    if (T.status === 'waiting' || T.status === 'countdown') {
+      head = T.status === 'waiting'
+        ? `<div class="tnic" aria-hidden="true">🏆</div><b>${t('tnWaiting', { k: T.count, z: T.size })}</b><span>${t('tnWaitSub')}</span>`
+        : `<div class="tncd" id="tncd" aria-live="polite">${tnLeft(T)}</div><b>${t('tnDrawIn')}</b><span>${t('tnDrawSub')}</span>`;
+      const slots = [];
+      for (let i = 0; i < T.size; i++) {
+        const p = T.players[i];
+        slots.push(p ? `<div class="tnslot${p.me ? ' me' : ''}"><i>${esc(Array.from(p.name || '?')[0] || '?').toUpperCase()}</i><span>${esc(p.name)}${p.me ? ' · ' + t('you') : ''}</span></div>`
+          : `<div class="tnslot empty"><i>?</i><span>${t('tnFree')}</span></div>`);
+      }
+      body = `<div class="tnslots${T.size === 2 ? ' two' : ''}">${slots.join('')}</div>`;
+      if (T.status === 'waiting') body += `<button class="btn primary share-big wait-share" data-act="tnshare"><span class="sb-ic" aria-hidden="true">📨</span><span>${t('tnInvite')}</span></button>
+        <button class="btn ghost ckcopy1" data-act="tncopy">🔗 ${t('ckCopyLink')}</button>`;
+      body += `<div class="ckact"><button class="btn ghost" data-act="tnleave">${t('tnLeave')}</button></div>`;
+    } else if (T.status === 'cancelled') {
+      head = `<div class="tnic" aria-hidden="true">⌛</div><b>${t('tnCancelled')}</b>`;
+      body = `<div class="ckact"><button class="btn primary" data-act="tnagain">${t('tnNewT')}</button><button class="btn ghost" data-act="menu">${t('menu')}</button></div>`;
+    } else {
+      const rounds = T.rounds || [];
+      if (T.status === 'over') {
+        const w = name(T.winner), mine = tnIsMe(T, T.winner);
+        head = `<div class="tnic" aria-hidden="true">${mine ? '🥇' : '🏆'}</div><b>${mine ? t('tnYouWon') : t('tnChampion', { n: esc(w ? w.name : '—') })}</b><span>${t('tnOverSub')}</span>`;
+      } else {
+        // the round of my own game if I'm playing, else the earliest round still being played
+        const myR = T.myGame ? rounds.findIndex(row => row.some(m => (m.games || []).some(g => g.mine && g.st === 'active'))) : -1;
+        const cur = myR >= 0 ? myR : Math.max(0, rounds.findIndex(row => row.some(m => m.w === null)));
+        const sub = me && me.out ? t('tnOut') : T.myGame ? t('tnPlayNow') : t('tnWaitNext');
+        head = `<div class="tnic" aria-hidden="true">⚔️</div><b>${tnRoundName(T, cur)}</b><span>${sub}</span>`;
+      }
+      if (T.myGame && T.myGame.status === 'active') body += `<button class="btn primary ckstart tnplay" data-act="tnmygame">▶ ${t('tnMyGame')}</button>`;
+      body += `<div class="tnbrw"><div class="tnbr">${rounds.map((row, r) => `<div class="tncol"><h3>${tnRoundName(T, r)}</h3>${row.map(m => tnMatchHTML(T, m)).join('')}</div>`).join('')}</div></div>`;
+      if (T.status === 'over') body += `<div class="ckact"><button class="btn primary" data-act="tnagain">${t('tnNewT')}</button><button class="btn ghost" data-act="menu">${t('menu')}</button></div>`;
+    }
+    return `<div class="tnhead${T.status === 'over' && tnIsMe(T, T.winner) ? ' win' : ''}">${head}</div>${body}
+      <p class="muted small">${t('tnRules')}</p>`;
+  }
+  function tnMatchHTML(T, m) {
+    const row = (i, side) => {
+      const p = i === null || i === undefined ? null : T.players[i];
+      const cls = !p ? 'tbd' : m.w === side ? 'w' : m.w ? 'l' : '';
+      return `<div class="tnp ${cls}${p && p.me ? ' me' : ''}"><span>${p ? esc(p.name) : '—'}</span></div>`;
+    };
+    const gs = m.games || [], live = gs.find(g => g.st === 'active');
+    let note = '';
+    if (live) note = `<div class="tng on">● ${t('tnLive')}</div>`;
+    else if (m.lot) note = `<div class="tng">🎲 ${t('tnLot')}</div>`;
+    else if (gs.length && gs.some(g => g.st === 'over' && g.res === 0)) note = `<div class="tng">${t('tnRematch')}</div>`;
+    return `<div class="tnm${gs.some(g => g.mine) ? ' mine' : ''}">${row(m.a, 'a')}${row(m.b, 'b')}${note}</div>`;
+  }
+  /* chat: the room chat in the waiting room / bracket, and a chat with the opponent inside tournament games.
+     It lives outside #app, so redrawing the page never wipes what someone is typing. */
+  function tnAddMsgs(ch, list) {
+    const arr = ch === 'room' ? S.tnMsgs : (S.gMsgs[ch] = S.gMsgs[ch] || []);
+    const have = new Set(arr.map(m => m.id));
+    let fresh = 0;
+    for (const m of list) {
+      if (have.has(m.id)) continue;
+      arr.push(m); have.add(m.id);
+      if (!m.me && !S.tnMute.has(m.n)) fresh++;
+    }
+    arr.sort((a, b) => a.id - b.id);
+    if (arr.length > 200) arr.splice(0, arr.length - 200);
+    const max = arr.length ? arr[arr.length - 1].id : 0;
+    if (ch === 'room') S.tnSince = Math.max(S.tnSince, max); else S.gSince[ch] = Math.max(S.gSince[ch] || 0, max);
+    if (fresh) { haptic('impactOccurred', 'light'); chatRender(); }
+  }
+  function chatCtx() {
+    if (!S.tnId || !S.tn || !TN_ON.includes(S.tn.status) || !S.tn.member) return null;
+    if (S.screen === 'tn') return { ch: 'room' };
+    const G = S.screen === 'ck' ? S.ck : S.screen === 'cs' ? S.cs : null;
+    const conn = S.screen === 'ck' ? S.ckConn : S.csConn;
+    if (G && G.online && G.tourney === S.tnId && !G.over && !conn) return { ch: G.id, opp: G.opp };
+    return null;
+  }
+  function chatEl() {
+    let el = document.getElementById('tnchat');
+    if (el) return el;
+    el = document.createElement('section'); el.id = 'tnchat'; el.hidden = true;
+    el.innerHTML = `<div class="tc-head"><button class="tc-bar" type="button" aria-expanded="false"><span aria-hidden="true">💬</span><b class="tc-title"></b><span class="tc-last"></span><i class="tc-badge" hidden></i><span class="tc-chev" aria-hidden="true">▴</span></button><button class="tc-unmute" type="button" hidden></button></div>
+      <div class="tc-body"><ul class="tc-list" aria-live="polite"></ul>
+        <form class="tc-form" autocomplete="off"><input class="tc-in" maxlength="200" enterkeyhint="send"><button type="submit" class="tc-send">➤</button></form>
+        <p class="tc-note"></p></div>`;
+    document.body.appendChild(el);
+    el.querySelector('.tc-bar').addEventListener('click', () => { const c = chatCtx(); if (!c) return; S.chatOpen[c.ch] = !S.chatOpen[c.ch]; chatRender(true); });
+    el.querySelector('.tc-unmute').addEventListener('click', () => { S.tnMute = new Set(); toast(t('chatUnmuted')); chatRender(); });
+    el.querySelector('.tc-list').addEventListener('click', e => {
+      const b = e.target.closest('[data-mute]'); if (!b) return;
+      const n = b.dataset.mute;
+      S.tnMute.add(n); toast(t('chatMuted', { n })); chatRender();
+    });
+    el.querySelector('.tc-form').addEventListener('submit', e => { e.preventDefault(); chatSend(); });
+    return el;
+  }
+  function chatRender(scroll) {
+    const c = chatCtx();
+    const el = c ? chatEl() : document.getElementById('tnchat');
+    document.body.classList.toggle('has-chat', !!c);
+    if (!el) return;
+    el.hidden = !c;
+    if (!c) return;
+    const arr = c.ch === 'room' ? S.tnMsgs : (S.gMsgs[c.ch] || []);
+    const shown = arr.filter(m => m.me || !S.tnMute.has(m.n));
+    const lastId = arr.length ? arr[arr.length - 1].id : 0, open = !!S.chatOpen[c.ch];
+    if (open) S.chatSeen[c.ch] = lastId;
+    const unread = shown.filter(m => !m.me && m.id > (S.chatSeen[c.ch] || 0)).length;
+    el.classList.toggle('open', open);
+    el.querySelector('.tc-bar').setAttribute('aria-expanded', open ? 'true' : 'false');
+    el.querySelector('.tc-title').textContent = c.ch === 'room' ? t('chatRoom') : t('chatGame', { n: (c.opp && c.opp.name) || '—' });
+    const last = shown[shown.length - 1];
+    el.querySelector('.tc-last').textContent = open || !last ? '' : (last.me ? t('you') : last.n) + ': ' + last.t;
+    const badge = el.querySelector('.tc-badge'); badge.hidden = !unread || open; badge.textContent = unread > 9 ? '9+' : String(unread);
+    const muted = S.tnMute.size, um = el.querySelector('.tc-unmute');
+    um.hidden = !muted; um.textContent = '🔇 ' + muted;
+    um.setAttribute('aria-label', t('chatUnmuteAll'));
+    const inp = el.querySelector('.tc-in');
+    inp.placeholder = t('chatPh'); el.querySelector('.tc-send').setAttribute('aria-label', t('chatSend'));
+    el.querySelector('.tc-note').textContent = t('chatNote');
+    const list = el.querySelector('.tc-list');
+    const html = shown.length ? shown.map(m => `<li class="tc-m${m.me ? ' me' : ''}">${m.me ? '' : `<button type="button" class="tc-n" data-mute="${esc(m.n)}" title="${esc(t('chatMuteHint'))}">${esc(m.n)}</button>`}<span>${esc(m.t)}</span></li>`).join('')
+      : `<li class="tc-empty">${t(c.ch === 'room' ? 'chatEmpty' : 'chatEmptyGame')}</li>`;
+    const key = c.ch + '|' + html.length + '|' + lastId + '|' + muted + '|' + S.lang;
+    if (list.dataset.key !== key) {
+      const atEnd = list.scrollTop + list.clientHeight >= list.scrollHeight - 30;
+      list.innerHTML = html; list.dataset.key = key;
+      if (atEnd || scroll) list.scrollTop = list.scrollHeight;
+    } else if (scroll) list.scrollTop = list.scrollHeight;
+  }
+  async function chatSend() {
+    const c = chatCtx(), el = document.getElementById('tnchat');
+    if (!c || !el || S.chatBusy) return;
+    const inp = el.querySelector('.tc-in'), text = inp.value.replace(/\s+/g, ' ').trim();
+    if (!text) return;
+    if (text.length > 200) { toast(t('chatErr_too_long')); return; }
+    S.chatBusy = true; el.querySelector('.tc-send').disabled = true;
+    try {
+      const r = await ckApi('tn_say', { id: S.tnId, text, game_id: c.ch === 'room' ? undefined : c.ch });
+      if (r.error) { toast(t('chatErr_' + r.error) !== 'chatErr_' + r.error ? t('chatErr_' + r.error) : t('ckErrNet')); return; }
+      inp.value = '';
+      if (r.msg) tnAddMsgs(c.ch, [r.msg]);
+      chatRender(true);
+    } catch (e) { toast(t('ckErrNet')); } finally { S.chatBusy = false; el.querySelector('.tc-send').disabled = false; }
+  }
+
   // Games: both board games in one place (bottom tab).
   function renderGames() {
     app.innerHTML = `${top(t('games'))}
+      ${tnActive() ? `<button class="btn primary ckstart tnresume" data-act="tnroom">🏆 ${t('tnBack')}</button>` : ''}
       <div class="plist">
         ${navCard('pill c-ck', 'ck', '', 'ck', t('ck'), t(S.ck && !S.ck.over ? 'ckContinue' : 'ckShort'))}
         ${navCard('pill c-cs', 'cs', '', 'cs', t('cs'), t(S.cs && !S.cs.over ? 'ckContinue' : 'csShort'))}
@@ -1556,8 +1903,9 @@
 
   function render() {
     if (tg && tg.BackButton) { if (S.screen === 'menu') tg.BackButton.hide(); else tg.BackButton.show(); }
-    ({ menu: renderMenu, intro: renderIntro, test: renderTest, result: renderResult, review: renderReview, about: renderAbout, board: renderBoard, ck: renderCk, drill: renderDrill, cs: renderCs, games: renderGames })[S.screen]();
+    ({ menu: renderMenu, intro: renderIntro, test: renderTest, result: renderResult, review: renderReview, about: renderAbout, board: renderBoard, ck: renderCk, drill: renderDrill, cs: renderCs, games: renderGames, tn: renderTn })[S.screen]();
     bottomNav();
+    chatRender();
     window.scrollTo(0, 0);
   }
 
@@ -1761,7 +2109,8 @@
   function goBack() {
     if (S.screen === 'test' && S.mode !== 'practice') {
       confirmBox(t('exitQ'), ok => { if (ok) { stopTimers(); if (tg && tg.disableClosingConfirmation) tg.disableClosingConfirmation(); go('menu'); } });
-    } else { stopTimers(); go('menu'); }
+    } else if (S.screen === 'tn' && S.tn) { const k = S.tn.game === 'cs' ? 'cs' : 'ck'; S[k + 'Tab'] = 'tn'; S[k] = null; go(k); }
+    else { stopTimers(); go('menu'); }
   }
 
   app.addEventListener('click', e => {
@@ -1843,6 +2192,16 @@
       case 'csshare': csShare(); break;
       case 'cscopy': csCopy(); break;
       case 'csnewgame': S.cs = null; S.csLobby = null; render(); break;
+      case 'tnsize': S.tnSize = +b.dataset.n; { const el = document.getElementById(S.screen === 'cs' ? 'cslobby' : 'cklobby'); if (el) el.innerHTML = tnTabHTML(S.screen === 'cs' ? 'cs' : 'ck'); } break;
+      case 'tnnew': tnNew(b.dataset.g === 'cs' ? 'cs' : 'ck'); break;
+      case 'tnjoin': tnJoin(b.dataset.id); break;
+      case 'tnback': tnEnter(b.dataset.id); break;
+      case 'tnroom': tnShowRoom(); break;
+      case 'tnmygame': if (S.tn && S.tn.myGame) { S.tnOpened.add(S.tn.myGame.id); if (S.tn.myGame.game === 'cs') csOpen(S.tn.myGame); else ckOpen(S.tn.myGame); } break;
+      case 'tnleave': tnLeave(); break;
+      case 'tnshare': tnShare(); break;
+      case 'tncopy': tnCopy(); break;
+      case 'tnagain': { const k = S.tn && S.tn.game === 'cs' ? 'cs' : 'ck'; tnClear(); S[k + 'Tab'] = 'tn'; S[k] = null; S[k + 'Lobby'] = null; go(k); break; }
       case 'share': share(); break;
       case 'notify': setNotify(b.dataset.on === '1'); break;
       case 'pick': {
@@ -1893,6 +2252,11 @@
         plat: (tg && tg.platform) || '', ver: (tg && tg.version) || '', login: !!initData } }) }).catch(() => { });
     } catch (e) { }
     const q = new URLSearchParams(location.search);
+    const tn = (q.get('tn') || (sp.startsWith('tn_') ? sp.slice(3) : '')).match(/^[a-z0-9]{8}$/);
+    if (tn) {
+      if (initData) tnJoin(tn[0]); else { go('games'); toast(t('ckNeedTg')); }
+      return;
+    }
     const cs = (q.get('cs') || (sp.startsWith('cs_') ? sp.slice(3) : '')).match(/^[a-z0-9]{8}$/);
     if (cs) {
       S.csTab = 'friend'; S.screen = 'cs';
