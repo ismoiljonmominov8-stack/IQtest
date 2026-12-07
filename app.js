@@ -867,7 +867,7 @@
   /* ---- playing against real people (friend link, lobby) ---- */
   const ckApi = (action, extra) => api(action, Object.assign({ lang: S.lang, show: !!S.showName }, extra || {}));
   // Opens the Mini App itself (BotFather: Main Mini App), straight into this game.
-  const ckLink = id => `https://t.me/IQvsAIbot?startapp=ck_${id}`;
+  const ckLink = id => `https://t.me/IQvsAIbot?start=ck_${id}`;   // via the bot chat: its reply button opens the exact game
   // Connecting screen between the two players: 'make' (creating), 'join' (joining), 'ok' (both in).
   function ckConn(step, name) {
     clearTimeout(S.ckConnT);
@@ -1341,7 +1341,7 @@
     if (S.screen === 'cs' && !S.cs) renderCs();
   }
   /* ---- chess against real people ---- */
-  const csLink = id => `https://t.me/IQvsAIbot?startapp=cs_${id}`;
+  const csLink = id => `https://t.me/IQvsAIbot?start=cs_${id}`;   // via the bot chat: its reply button opens the exact game
   function csConn(step, name) {
     clearTimeout(S.csConnT);
     S.csConn = step ? { step, name: name || '', at: Date.now() } : null;
