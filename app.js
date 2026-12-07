@@ -946,8 +946,21 @@
         <button class="btn ghost ckcopy1" data-act="ckcopy">🔗 ${t('ckCopyLink')}</button>`}
       <div class="ckact"><button class="btn ghost" data-act="ckresign">${t('ckCancelWait')}</button></div>`;
   }
-  function ckShare() {
+  // Best: a picture card with a "Play" button, sent to any chat (Telegram 8.0+). Otherwise the plain link.
+  async function gameShareCard(kind, id) {
+    if (!(tg && tg.shareMessage && tg.isVersionAtLeast && tg.isVersionAtLeast('8.0'))) return false;
+    if (S.gameSharing) return true;   // second tap while the card is being made: ignore it
+    S.gameSharing = true;
+    try {
+      const r = await api(kind + '_share', { id, lang: S.lang });
+      if (!r || !r.id) return false;
+      tg.shareMessage(r.id);
+      return true;
+    } catch (e) { return false; } finally { S.gameSharing = false; }
+  }
+  async function ckShare() {
     const G = S.ck; if (!G) return;
+    if (await gameShareCard('ck', G.id)) return;
     const link = ckLink(G.id), text = t('ckShareText');
     if (tg && tg.openTelegramLink) tg.openTelegramLink(`https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(text)}`);
     else if (navigator.share) navigator.share({ text: text + ' ' + link }).catch(() => { });
@@ -1404,8 +1417,9 @@
         <button class="btn ghost ckcopy1" data-act="cscopy">🔗 ${t('ckCopyLink')}</button>`}
       <div class="ckact"><button class="btn ghost" data-act="csresign">${t('ckCancelWait')}</button></div>`;
   }
-  function csShare() {
+  async function csShare() {
     const G = S.cs; if (!G) return;
+    if (await gameShareCard('cs', G.id)) return;
     const link = csLink(G.id), text = t('csShareText');
     if (tg && tg.openTelegramLink) tg.openTelegramLink(`https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(text)}`);
     else if (navigator.share) navigator.share({ text: text + ' ' + link }).catch(() => { });
