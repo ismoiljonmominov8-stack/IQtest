@@ -1881,7 +1881,17 @@
   if (tg && tg.onEvent) tg.onEvent('themeChanged', () => { if (S.theme === 'auto') { applyTheme(); render(); } });
   render();
   (() => {
-    const sp = (tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param) || '';
+    // Start parameter: from the signed login data, or (some Telegram versions) only in the page address.
+    const ip = (window.Telegram && window.Telegram.WebView && window.Telegram.WebView.initParams) || {};
+    const rawStart = () => { if (ip.tgWebAppStartParam) return String(ip.tgWebAppStartParam); const m = (location.hash + '&' + location.search).match(/[#?&]tgWebAppStartParam=([^&]*)/); try { return m ? decodeURIComponent(m[1]) : ''; } catch (e) { return ''; } };
+    const sp = (tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param) || rawStart();
+    // Temporary check: what did Telegram hand the app on opening? (no personal data; helps fix direct game links)
+    try {
+      fetch(CONFIG.API_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'diag', d: {
+        sp: String((tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param) || '').slice(0, 40), raw: rawStart().slice(0, 40),
+        q: location.search.slice(0, 40), keys: Object.keys(ip).join(',').slice(0, 200), hashKeys: (location.hash.match(/tgWebApp\w+/g) || []).join(',').slice(0, 200),
+        plat: (tg && tg.platform) || '', ver: (tg && tg.version) || '', login: !!initData } }) }).catch(() => { });
+    } catch (e) { }
     const q = new URLSearchParams(location.search);
     const cs = (q.get('cs') || (sp.startsWith('cs_') ? sp.slice(3) : '')).match(/^[a-z0-9]{8}$/);
     if (cs) {
