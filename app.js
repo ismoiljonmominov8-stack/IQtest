@@ -873,7 +873,7 @@
   const ckApi = (action, extra, ms) => api(action, Object.assign({ lang: S.lang, show: !!S.showName }, extra || {}), ms);
   const WAIT_MS = 30000;   // for state requests the server holds open (see api)
   // Opens the Mini App itself (BotFather: Main Mini App), straight into this game.
-  const ckLink = id => `https://t.me/IQvsAIbot?start=ck_${id}`;   // via the bot chat: its reply button opens the exact game
+  const ckLink = id => `https://t.me/IQvsAIbot?startapp=ck_${id}`;   // opens the app straight into the game (bot's Main Mini App)
   // Connecting screen between the two players: 'make' (creating), 'join' (joining), 'ok' (both in).
   function ckConn(step, name) {
     clearTimeout(S.ckConnT);
@@ -1349,7 +1349,7 @@
     if (S.screen === 'cs' && !S.cs) renderCs();
   }
   /* ---- chess against real people ---- */
-  const csLink = id => `https://t.me/IQvsAIbot?start=cs_${id}`;   // via the bot chat: its reply button opens the exact game
+  const csLink = id => `https://t.me/IQvsAIbot?startapp=cs_${id}`;   // opens the app straight into the game (bot's Main Mini App)
   function csConn(step, name) {
     clearTimeout(S.csConnT);
     S.csConn = step ? { step, name: name || '', at: Date.now() } : null;
@@ -1544,7 +1544,7 @@
   }
   /* ---------------- Tournaments: waiting room, draw, bracket, chat ---------------- */
   // The server runs the tournament; the phone shows the room, opens my games and carries the chat.
-  const tnLink = id => `https://t.me/IQvsAIbot?start=tn_${id}`;
+  const tnLink = id => `https://t.me/IQvsAIbot?startapp=tn_${id}`;
   const TN_ON = ['waiting', 'countdown', 'running'];
   const tnActive = () => !!(S.tnId && (!S.tn || TN_ON.includes(S.tn.status)));
   const TNERR = ['in_tourney', 'started', 'ended', 'full', 'not_found', 'bad_size'];
@@ -2244,13 +2244,6 @@
     const ip = (window.Telegram && window.Telegram.WebView && window.Telegram.WebView.initParams) || {};
     const rawStart = () => { if (ip.tgWebAppStartParam) return String(ip.tgWebAppStartParam); const m = (location.hash + '&' + location.search).match(/[#?&]tgWebAppStartParam=([^&]*)/); try { return m ? decodeURIComponent(m[1]) : ''; } catch (e) { return ''; } };
     const sp = (tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param) || rawStart();
-    // Temporary check: what did Telegram hand the app on opening? (no personal data; helps fix direct game links)
-    try {
-      fetch(CONFIG.API_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'diag', d: {
-        sp: String((tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param) || '').slice(0, 40), raw: rawStart().slice(0, 40),
-        q: location.search.slice(0, 40), keys: Object.keys(ip).join(',').slice(0, 200), hashKeys: (location.hash.match(/tgWebApp\w+/g) || []).join(',').slice(0, 200),
-        plat: (tg && tg.platform) || '', ver: (tg && tg.version) || '', login: !!initData } }) }).catch(() => { });
-    } catch (e) { }
     const q = new URLSearchParams(location.search);
     const tn = (q.get('tn') || (sp.startsWith('tn_') ? sp.slice(3) : '')).match(/^[a-z0-9]{8}$/);
     if (tn) {
