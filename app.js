@@ -31,7 +31,8 @@
     showName: store.get('showName', false), theme: store.get('theme', 'auto'), ranked: false, attempt: null, startNote: null,
     boardMode: 'full', board: null, boardErr: false, boardAt: null, boardTimer: null, boardBusy: false,
     // tournament: room view, room chat, game chats (by game id), games already opened, muted names
-    tn: null, tnId: null, tnMsgs: [], tnSince: 0, gMsgs: {}, gSince: {}, tnOpened: new Set(), tnMute: new Set(), chatSeen: {}, chatOpen: {}, tnSize: 4
+    tn: null, tnId: null, tnMsgs: [], tnSince: 0, gMsgs: {}, gSince: {}, tnOpened: new Set(), tnMute: new Set(), chatSeen: {}, chatOpen: {}, tnSize: 4,
+    wg: {}, wPolls: new Set(), watch: null   // watched tournament games: latest view by id, ids being followed, the one shown big
   };
   // Login data is trusted only inside a real Telegram window (app webview or web.telegram.org frame).
   // A copied link that carries someone else's #tgWebAppData opened in a browser is treated as a guest.
@@ -767,7 +768,8 @@
       <div class="ckact">
         ${G.tourney ? tnGameButtons(G, 'ckresign') : `${G.over ? `<button class="btn primary" data-act="${G.online ? 'cknewgame' : 'ckagain'}">${t(G.online ? 'ckNewGame' : 'ckAgain')}</button>` : `<button class="btn ghost" data-act="ckresign">${t('ckResign')}</button>`}
         ${G.online ? (G.over ? `<button class="btn ghost" data-act="menu">${t('menu')}</button>` : '') : `<button class="btn ghost" data-act="cklevels">${t('ckChange')}</button>`}`}
-      </div>${G.tourney && G.over ? `<p class="muted small tnback">${t('tnAutoBack')}</p>` : ''}`;
+      </div>${G.tourney && G.over ? `<p class="muted small tnback">${t('tnAutoBack')}</p>` : ''}${G.tourney ? `<div id="wothers">${tnOthersHTML(!!G.over)}</div>` : ''}`;
+    if (G.tourney) watchEnsure(tnLiveOthers().map(x => x.id));
     if (G.tourney && G.over) tnReturnSoon('ck', G);
     if (G.online) { if (!G.over) { ckPoll(); ckTickStart(); } }
     else if (!G.over && G.turn !== G.me && !G.busy) ckBot();
@@ -1239,7 +1241,8 @@
       <div class="ckact">
         ${G.tourney ? tnGameButtons(G, 'csresign') : `${G.over ? `<button class="btn primary" data-act="${G.online ? 'csnewgame' : 'csagain'}">${t(G.online ? 'ckNewGame' : 'ckAgain')}</button>` : `<button class="btn ghost" data-act="csresign">${t('ckResign')}</button>`}
         ${G.online ? (G.over ? `<button class="btn ghost" data-act="menu">${t('menu')}</button>` : '') : `<button class="btn ghost" data-act="cslevels">${t('ckChange')}</button>`}`}
-      </div>${G.tourney && G.over ? `<p class="muted small tnback">${t('tnAutoBack')}</p>` : ''}`;
+      </div>${G.tourney && G.over ? `<p class="muted small tnback">${t('tnAutoBack')}</p>` : ''}${G.tourney ? `<div id="wothers">${tnOthersHTML(!!G.over)}</div>` : ''}`;
+    if (G.tourney) watchEnsure(tnLiveOthers().map(x => x.id));
     if (G.tourney && G.over) tnReturnSoon('cs', G);
     if (G.online) { if (!G.over) { csPoll(); csTickStart(); } }
     else if (!G.over && G.s.t !== G.me && !G.busy) csBot();
@@ -1557,7 +1560,7 @@
     return v.tourney;
   }
   function tnClear() {
-    S.tnId = null; S.tn = null; S.tnMsgs = []; S.tnSince = 0; S.gMsgs = {}; S.gSince = {}; S.tnOpened = new Set(); S.tnMute = new Set(); S.chatSeen = {}; S.chatOpen = {};
+    S.tnId = null; S.tn = null; S.tnMsgs = []; S.tnSince = 0; S.gMsgs = {}; S.gSince = {}; S.tnOpened = new Set(); S.tnMute = new Set(); S.chatSeen = {}; S.chatOpen = {}; S.wg = {}; S.watch = null;
     clearInterval(S.tnCdT); S.tnCdT = null;
     chatRender();
   }
@@ -1615,7 +1618,8 @@
       if (T.status === 'countdown' || T.status === 'running') haptic('notificationOccurred', 'success');
       if (T.status === 'over') haptic('notificationOccurred', tnIsMe(T, T.winner) ? 'success' : 'warning');
     }
-    if (S.screen === 'tn') tnRefresh();
+    if (S.screen === 'tn') tnRefresh(); else tnOthersRefresh();
+    if (S.screen === 'watch' && S.watch) { const box = document.getElementById('wbox'); if (box && tnFindGame(S.watch)) box.innerHTML = watchBoxHTML(); }
     tnMaybeOpen();
     chatRender();
   }
@@ -1717,12 +1721,14 @@
     const T = S.tn;
     app.innerHTML = `${top(T ? t(T.game === 'cs' ? 'tnCs' : 'tnCk') : t('tnTitle'))}<div id="tnroom">${T ? tnRoomHTML() : '<div class="loading small">…</div>'}</div>`;
     tnCdStart();
+    watchEnsure(tnLiveOthers().map(x => x.id));
   }
   function tnRefresh() {
     const el = document.getElementById('tnroom');
     if (!el) { render(); return; }
     el.innerHTML = tnRoomHTML();
     tnCdStart();
+    watchEnsure(tnLiveOthers().map(x => x.id));
   }
   function tnCdStart() {
     if (S.tnCdT || !S.tn || S.tn.status !== 'countdown') return;
@@ -1766,6 +1772,7 @@
         head = `<div class="tnic" aria-hidden="true">⚔️</div><b>${tnRoundName(T, cur)}</b><span>${sub}</span>`;
       }
       if (T.myGame && T.myGame.status === 'active') body += `<button class="btn primary ckstart tnplay" data-act="tnmygame">▶ ${t('tnMyGame')}</button>`;
+      body += tnOthersHTML(true);
       body += `<div class="tnbrw"><div class="tnbr">${rounds.map((row, r) => `<div class="tncol"><h3>${tnRoundName(T, r)}</h3>${row.map(m => tnMatchHTML(T, m)).join('')}</div>`).join('')}</div></div>`;
       if (T.status === 'over') body += `<div class="ckact"><button class="btn primary" data-act="tnagain">${t('tnNewT')}</button><button class="btn ghost" data-act="menu">${t('menu')}</button></div>`;
     }
@@ -1785,6 +1792,125 @@
     else if (gs.length && gs.some(g => g.st === 'over' && g.res === 0)) note = `<div class="tng">${t('tnRematch')}</div>`;
     return `<div class="tnm${gs.some(g => g.mine) ? ' mine' : ''}">${row(m.a, 'a')}${row(m.b, 'b')}${note}</div>`;
   }
+  /* Watching the other games of my tournament: small live boards in the room and under my own game,
+     and a full-size view. View only: the players' chat stays private, nothing can be moved. */
+  // The live games I'm not playing in, with the bracket match they belong to.
+  function tnLiveOthers() {
+    const T = S.tn, out = [];
+    if (!T || T.status !== 'running' || !T.rounds) return out;
+    T.rounds.forEach(row => row.forEach(m => (m.games || []).forEach(g => { if (g.st === 'active' && !g.mine) out.push({ id: g.id, m, aw: g.aw }); })));
+    return out;
+  }
+  function tnFindGame(id) {
+    const T = S.tn;
+    if (!T || !T.rounds) return null;
+    for (const row of T.rounds) for (const m of row) for (const g of (m.games || [])) if (g.id === id) return { id, m, aw: g.aw, mine: g.mine };
+    return null;
+  }
+  function tnNames(x) {   // white and black names of a bracket game
+    const T = S.tn, nm = i => (i !== null && i !== undefined && T.players[i]) ? T.players[i].name : '—';
+    const a = nm(x.m.a), b = nm(x.m.b);
+    return x.aw ? { w: a, b: b } : { w: b, b: a };
+  }
+  const wKind = () => (S.tn && S.tn.game === 'cs' ? 'cs' : 'ck');
+  // Is anyone still looking at this game's board?
+  function watchWanted(id) {
+    if (!S.tnId || !S.tn || S.tn.status !== 'running') return false;
+    if (S.screen === 'watch') return S.watch === id;
+    const G = S.screen === 'ck' ? S.ck : S.screen === 'cs' ? S.cs : null;
+    const onRoomOrGame = S.screen === 'tn' || !!(G && G.tourney === S.tnId);
+    return onRoomOrGame && tnLiveOthers().some(x => x.id === id);
+  }
+  function watchEnsure(ids) { for (const id of ids) if (!S.wPolls.has(id) && watchWanted(id)) watchLoop(id); }
+  async function watchLoop(id) {
+    S.wPolls.add(id);
+    let fails = 0;
+    try {
+      while (watchWanted(id)) {
+        const cur = S.wg[id];
+        try {
+          const r = await ckApi(wKind() + '_state', { id, v: cur ? cur.v.version : -1 }, WAIT_MS);
+          if (!r.game) break;
+          fails = 0;
+          if (!cur || r.game.version !== cur.v.version || r.game.left !== cur.v.left) { S.wg[id] = { v: r.game, at: Date.now() }; watchPaint(id); }
+          else cur.at = Date.now(), cur.v.left = r.game.left;
+          if (r.game.status === 'over') break;
+        } catch (e) {
+          if (++fails > 3) break;
+          await new Promise(x => setTimeout(x, 2000 * fails));
+        }
+      }
+    } finally { S.wPolls.delete(id); }
+  }
+  // Board picture, white at the bottom, nothing clickable.
+  function wBoardHTML(id) {
+    const W = S.wg[id];
+    if (!W) return `<div class="wload">…</div>`;
+    const v = W.v, cs = !!(v.board && v.board.b), b = cs ? v.board.b : v.board;
+    const last = new Set(v.last ? (cs ? [v.last.from, v.last.to] : [v.last.from, ...(v.last.path || [])]) : []);
+    const chk = cs && v.status === 'active' && CH.inCheck(v.board) ? b.indexOf(6 * v.board.t) : -1;
+    let h = '';
+    for (let i = 0; i < 64; i++) {
+      const dark = ((i >> 3) + (i & 7)) % 2 === 1;
+      h += `<div class="cks ${dark ? 'd' : 'l'}${last.has(i) ? ' last' : ''}${i === chk ? ' chk' : ''}"></div>`;
+    }
+    for (let i = 0; i < 64; i++) {
+      const p = b[i];
+      if (!p) continue;
+      const pos = `left:${(i & 7) * 12.5}%;top:${(i >> 3) * 12.5}%`;
+      h += cs ? `<div class="csp" style="${pos}">${csPiece(p)}</div>` : `<div class="ckp ${p > 0 ? 'w' : 'b'}${Math.abs(p) === 2 ? ' k' : ''}" style="${pos}"></div>`;
+    }
+    return h;
+  }
+  const wLeft = W => Math.max(0, Math.round((W.v.left || 0) - (Date.now() - W.at) / 1000));
+  const wClock = W => { const s = wLeft(W); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+  // Small boards of the other live games. While my own game is on they can't be opened (my clock would run).
+  function tnOthersHTML(open) {
+    const L = tnLiveOthers();
+    if (!L.length) return '';
+    if (wKind() === 'cs') csSprite();
+    const cards = L.map(x => {
+      const n = tnNames(x), tag = open ? 'button' : 'div';
+      return `<${tag} class="wcard"${open ? ` data-act="tnwatch" data-g="${esc(x.id)}" type="button"` : ''}><div class="ckb wmini${wKind() === 'cs' ? ' csb' : ''}" data-wm="${esc(x.id)}">${wBoardHTML(x.id)}</div><span class="wnames"><i class="ckdot w"></i>${esc(n.w)} <i class="ckdot b"></i>${esc(n.b)}</span></${tag}>`;
+    }).join('');
+    return `<h2 class="sec">👁 ${t('tnLiveGames')}</h2><div class="wgrid">${cards}</div>${open ? '' : `<p class="muted small wothers-hint">${t('tnOthersHint')}</p>`}`;
+  }
+  // After the tournament view changes: refresh the small boards on the game screen and start watching new games.
+  function tnOthersRefresh() {
+    const G = S.screen === 'ck' ? S.ck : S.screen === 'cs' ? S.cs : null;
+    const el = document.getElementById('wothers');
+    if (el && G && G.tourney === S.tnId) el.innerHTML = tnOthersHTML(!!G.over);
+    watchEnsure(tnLiveOthers().map(x => x.id));
+  }
+  function watchPaint(id) {
+    document.querySelectorAll(`[data-wm="${CSS.escape(id)}"]`).forEach(el => { el.innerHTML = wBoardHTML(id); });
+    if (S.screen === 'watch' && S.watch === id) { const box = document.getElementById('wbox'); if (box) box.innerHTML = watchBoxHTML(); }
+  }
+  function watchBoxHTML() {
+    const id = S.watch, x = tnFindGame(id), n = x ? tnNames(x) : { w: '—', b: '—' }, W = S.wg[id], v = W && W.v;
+    const over = !!(v && v.status === 'over');
+    const row = (side, name) => {
+      const on = !!(v && !over && v.turn === side);
+      return `<div class="wpl${on ? ' on' : ''}"><i class="ckdot ${side === 1 ? 'w' : 'b'}"></i><b>${esc(name)}</b>${on ? `<span class="wclock" id="wclock">⏱ ${wClock(W)}</span>` : ''}</div>`;
+    };
+    const res = !over ? '' : v.result === 1 ? t('tnWWon', { n: esc(n.w) }) : v.result === -1 ? t('tnWWon', { n: esc(n.b) }) : t('tnWDraw');
+    return `${row(-1, n.b)}<div class="ckwrap"><div class="ckb wbig${wKind() === 'cs' ? ' csb' : ''}">${wBoardHTML(id)}</div></div>${row(1, n.w)}
+      ${over ? `<div class="ckend"><b>${res}</b></div>` : ''}`;
+  }
+  function renderWatch() {
+    if (!S.tn || !tnFindGame(S.watch)) { S.screen = S.tnId ? 'tn' : 'games'; render(); return; }
+    if (wKind() === 'cs') csSprite();
+    app.innerHTML = `${top('👁 ' + t('tnWatch'))}<div id="wbox">${watchBoxHTML()}</div>
+      <div class="ckact"><button class="btn primary" data-act="tnroom">🏆 ${t('tnRoomBtn')}</button></div>
+      <p class="muted small">${t('tnWatchNote')}</p>`;
+    watchEnsure([S.watch]);
+    if (!S.wTick) S.wTick = setInterval(() => {
+      if (S.screen !== 'watch') { clearInterval(S.wTick); S.wTick = null; return; }
+      const W = S.wg[S.watch], el = document.getElementById('wclock');
+      if (el && W) el.textContent = '⏱ ' + wClock(W);
+    }, 1000);
+  }
+
   /* chat: the room chat in the waiting room / bracket, and a chat with the opponent inside tournament games.
      It lives outside #app, so redrawing the page never wipes what someone is typing. */
   function tnAddMsgs(ch, list) {
@@ -1903,7 +2029,7 @@
 
   function render() {
     if (tg && tg.BackButton) { if (S.screen === 'menu') tg.BackButton.hide(); else tg.BackButton.show(); }
-    ({ menu: renderMenu, intro: renderIntro, test: renderTest, result: renderResult, review: renderReview, about: renderAbout, board: renderBoard, ck: renderCk, drill: renderDrill, cs: renderCs, games: renderGames, tn: renderTn })[S.screen]();
+    ({ menu: renderMenu, intro: renderIntro, test: renderTest, result: renderResult, review: renderReview, about: renderAbout, board: renderBoard, ck: renderCk, drill: renderDrill, cs: renderCs, games: renderGames, tn: renderTn, watch: renderWatch })[S.screen]();
     bottomNav();
     chatRender();
     window.scrollTo(0, 0);
@@ -2109,7 +2235,8 @@
   function goBack() {
     if (S.screen === 'test' && S.mode !== 'practice') {
       confirmBox(t('exitQ'), ok => { if (ok) { stopTimers(); if (tg && tg.disableClosingConfirmation) tg.disableClosingConfirmation(); go('menu'); } });
-    } else if (S.screen === 'tn' && S.tn) { const k = S.tn.game === 'cs' ? 'cs' : 'ck'; S[k + 'Tab'] = 'tn'; S[k] = null; go(k); }
+    } else if (S.screen === 'watch') { tnShowRoom(); }
+    else if (S.screen === 'tn' && S.tn) { const k = S.tn.game === 'cs' ? 'cs' : 'ck'; S[k + 'Tab'] = 'tn'; S[k] = null; go(k); }
     else { stopTimers(); go('menu'); }
   }
 
@@ -2197,6 +2324,7 @@
       case 'tnjoin': tnJoin(b.dataset.id); break;
       case 'tnback': tnEnter(b.dataset.id); break;
       case 'tnroom': tnShowRoom(); break;
+      case 'tnwatch': if (b.dataset.g && tnFindGame(b.dataset.g)) { S.watch = b.dataset.g; S.screen = 'watch'; render(); } break;
       case 'tnmygame': if (S.tn && S.tn.myGame) { S.tnOpened.add(S.tn.myGame.id); if (S.tn.myGame.game === 'cs') csOpen(S.tn.myGame); else ckOpen(S.tn.myGame); } break;
       case 'tnleave': tnLeave(); break;
       case 'tnshare': tnShare(); break;
