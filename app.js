@@ -1,4 +1,4 @@
-/* IQ test — Telegram Mini App */
+/* Genius Games — Telegram Mini App */
 (function () {
   'use strict';
 
@@ -322,10 +322,23 @@
   const navCard = (cls, act, extra, icon, title, meta) =>
     `<button class="nav ${cls}" data-act="${act}" ${extra}><span class="ic">${ICON[icon]}</span><span class="tx"><span class="ct">${title}</span><span class="cm">${meta}</span></span>${ICON.go}</button>`;
 
+  // A game as a card with two clear doors: practice against the bot, or a tournament with people.
+  function gameCardHTML(k) {
+    const G = S[k], botOn = !!(G && !G.over && !G.online);
+    return `<div class="gcard g-${k}">
+      <div class="gc-head"><span class="gc-ic" aria-hidden="true">${ICON[k]}</span><span class="gc-tx"><b>${t(k)}</b><span>${t(k + 'Sub')}</span></span></div>
+      <div class="gc-btns">
+        <button class="gbtn bot" data-act="gplay" data-g="${k}" data-t="bot"><b><span aria-hidden="true">${botOn ? '▶' : '🤖'}</span> ${t(botOn ? 'gmContinue' : 'gmBot')}</b><small>${t('gmBotSub')}</small></button>
+        <button class="gbtn tn" data-act="gplay" data-g="${k}" data-t="tn"><b><span aria-hidden="true">🏆</span> ${t('gmTn')}</b><small>${t('gmTnSub')}</small></button>
+      </div></div>`;
+  }
+  const tnStepsHTML = () => `<div class="ghow"><h3>${t('gmHowT')}</h3><ol>${[1, 2, 3].map(i => `<li><i aria-hidden="true">${i}</i><span><b>${t('gmS' + i + 't')}</b>${t('gmS' + i)}</span></li>`).join('')}</ol></div>`;
+  const modeSwitchHTML = (act, tab) => `<div class="gmode" role="tablist">${['bot', 'tn'].map(x => `<button role="tab" aria-selected="${x === tab}" class="m-${x}${x === tab ? ' on' : ''}" data-act="${act}" data-t="${x}"><span class="gm-ic" aria-hidden="true">${x === 'bot' ? '🤖' : '🏆'}</span><b>${t(x === 'bot' ? 'gmBot' : 'gmTn')}</b><small>${t(x === 'bot' ? 'gmBotSub' : 'gmTnSub')}</small></button>`).join('')}</div>`;
+
   function renderMenu() {
     const pill = (cls, act, extra, icon, title, meta) => navCard('pill ' + cls, act, extra, icon, title, meta);
     app.innerHTML = `
-      <header class="top home"><span class="brand"><span class="brand-pet" aria-hidden="true"></span><b>Genius Test</b></span><div class="hctl">${langSwitch()}${themeBtn()}</div></header>
+      <header class="top home"><span class="brand"><span class="brand-pet" aria-hidden="true"></span><b>Genius Games</b></span><div class="hctl">${langSwitch()}${themeBtn()}</div></header>
       <h1 class="big">${t('title')}</h1>
       <p class="lead">${t('lead')}</p>
       <button class="hero2" data-act="intro" data-m="full">
@@ -346,10 +359,7 @@
         ${pill('c-map', 'intro', 'data-m="map"', 'map', t('map'), t('mapShort'))}
       </div>
       <h2 class="sec">🎮 ${t('games')}</h2>
-      <div class="plist">
-        ${pill('c-ck', 'ck', '', 'ck', t('ck'), t(S.ck && !S.ck.over ? 'ckContinue' : 'ckShort'))}
-        ${pill('c-cs', 'cs', '', 'cs', t('cs'), t(S.cs && !S.cs.over ? 'ckContinue' : 'csShort'))}
-      </div>
+      <div class="glist">${gameCardHTML('ck')}${gameCardHTML('cs')}</div>
       <h2 class="sec">🎯 ${t('practice')}</h2>
       <div class="plist">
         ${pill('c-drill', 'drill', '', 'drill', t('practice'), t('practiceMeta'))}
@@ -740,7 +750,7 @@
       else if (!initData) body = `<div class="ckempty">${t('ckNeedTg')}</div>`;
       else body = `<div id="cklobby">${tnTabHTML('ck')}</div>`;
       app.innerHTML = `${top(t('ck'))}
-        <div class="tabs cktabs">${['bot', 'tn'].map(x => `<button class="${x === tab ? 'on' : ''}" data-act="cktab" data-t="${x}">${t('ckTab_' + x)}</button>`).join('')}</div>
+        ${modeSwitchHTML('cktab', tab)}
         ${body}
         <h2 class="sec">🏆 ${t('ckRank')}</h2>
         ${ckRankHTML()}
@@ -1205,7 +1215,7 @@
       else if (!initData) body = `<div class="ckempty">${t('ckNeedTg')}</div>`;
       else body = `<div id="cslobby">${tnTabHTML('cs')}</div>`;
       app.innerHTML = `${top(t('cs'))}
-        <div class="tabs cktabs">${['bot', 'tn'].map(x => `<button class="${x === tab ? 'on' : ''}" data-act="cstab" data-t="${x}">${t('ckTab_' + x)}</button>`).join('')}</div>
+        ${modeSwitchHTML('cstab', tab)}
         ${body}
         <h2 class="sec">🏆 ${t('csRank')}</h2>
         ${csRankHTML()}
@@ -1714,13 +1724,12 @@
     const L = S[kind + 'Lobby'];
     const mineId = tnActive() ? S.tnId : L && L.tmine ? L.tmine.id : null;
     let h = mineId ? `<button class="btn primary ckstart tnresume" data-act="tnback" data-id="${esc(mineId)}">🏆 ${t('tnBack')}</button>` : '';
-    h += `<p class="ckhow">${t('tnHow')}</p>
-      <button class="btn primary ckstart" data-act="tnnew" data-g="${kind}"${mineId ? ' disabled' : ''}>🏆 ${t('tnCreate')}</button>
-      <h2 class="sec">${t('tnOpenList')}</h2>`;
+    h += `<button class="btn primary ckstart tncreate" data-act="tnnew" data-g="${kind}"${mineId ? ' disabled' : ''}><b>🏆 ${t('tnCreate')}</b><small>${t('tnCreateSub')}</small></button>
+      <div id="tnopen"><h2 class="sec">${t('tnOpenList')}</h2>`;
     if (!L) h += `<div class="loading small">…</div>`;
     else if (!L.tourneys || !L.tourneys.length) h += `<div class="ckempty">${t('tnNone')}</div>`;
     else h += `<ul class="cklist">${L.tourneys.map(x => `<li><span class="ckwho">🏆 ${esc(x.name)} <span class="muted small">· 👥 ${x.count}/${x.size}${x.left ? ' · ⏱ ' + t('tnLeftT', { t: mmss(x.left) }) : ''}</span></span>${x.id === mineId ? `<span class="muted small">${t('you')}</span>` : `<button class="btn primary sm" data-act="tnjoin" data-id="${esc(x.id)}"${mineId ? ' disabled' : ''}>${t('tnJoin')}</button>`}</li>`).join('')}</ul>`;
-    h += `<p class="muted small">${t('tnRules')}</p>`;
+    h += `</div>${tnStepsHTML()}<p class="muted small">${t('tnRules')}</p>`;
     return h;
   }
   /* the room */
@@ -2296,7 +2305,7 @@
   function renderOnboard() {
     const O = S.ob || (S.ob = { nick: S.pfTg && S.pfTg !== '—' ? S.pfTg.slice(0, 24) : '', av: null, ok: false, note: '' });
     app.innerHTML = `
-      <header class="top home"><span class="brand"><span class="brand-pet" aria-hidden="true"></span><b>Genius Test</b></span><div class="hctl">${langSwitch()}${themeBtn()}</div></header>
+      <header class="top home"><span class="brand"><span class="brand-pet" aria-hidden="true"></span><b>Genius Games</b></span><div class="hctl">${langSwitch()}${themeBtn()}</div></header>
       <h1 class="big">${t('obTitle')}</h1>
       <p class="lead">${t('obLead')}</p>
       <label class="obl" for="obName">${t('obName')}</label>
@@ -2378,7 +2387,8 @@
       <input id="pfName" class="obin" maxlength="24" autocomplete="off" value="${esc(E.nick)}">
       <label class="obl">${t('obChar')}</label>
       ${avGrid('pfav', E.av)}
-      <button class="btn primary wide" data-act="pfsave"${S.pfSaving ? ' disabled' : ''}>${t(S.pfSaving ? 'obSaving' : 'pfSave')}</button>`;
+      <button class="btn primary wide" data-act="pfsave"${S.pfSaving ? ' disabled' : ''}>${t(S.pfSaving ? 'obSaving' : 'pfSave')}</button>
+      <button class="btn ghost wide pftour" data-act="tourreset">❓ ${t('tourReplay')}</button>`;
     if (!S.pfStats || Date.now() - S.pfStats.at > 60000) pfLoadStats();
   }
   async function pfSave() {
@@ -2397,10 +2407,8 @@
   function renderGames() {
     app.innerHTML = `${top(t('games'))}
       ${tnActive() ? `<button class="btn primary ckstart tnresume" data-act="tnroom">🏆 ${t('tnBack')}</button>` : ''}
-      <div class="plist">
-        ${navCard('pill c-ck', 'ck', '', 'ck', t('ck'), t(S.ck && !S.ck.over ? 'ckContinue' : 'ckShort'))}
-        ${navCard('pill c-cs', 'cs', '', 'cs', t('cs'), t(S.cs && !S.cs.over ? 'ckContinue' : 'csShort'))}
-      </div>`;
+      <div class="glist">${gameCardHTML('ck')}${gameCardHTML('cs')}</div>
+      ${tnStepsHTML()}`;
   }
 
   function renderAbout() {
@@ -2415,12 +2423,110 @@
       <div class="actions"><button class="btn primary" data-act="menu">${t('menu')}</button></div>`;
   }
 
+  /* ---------------- Guide ----------------
+     The first time someone reaches a part of the app, the screen dims and a bubble points at the real
+     buttons one by one (Next / Skip). Each part is shown once; Profile has a button to see them again.
+     A step whose button isn't on screen (e.g. "Start now" for someone who didn't create the room) is left out. */
+  const TOURS = {
+    profile: [['#bnav [data-k="menu"]', 'profile1']],
+    home: [['.hero2', 'home1'], ['#sec-geo', 'home2', 1], ['.glist .gcard', 'home3'], ['#bnav [data-k="board"]', 'home4'], ['#bnav [data-k="profile"]', 'home5']],
+    games: [['.glist .gbtn.bot', 'games1'], ['.glist .gbtn.tn', 'games2'], ['.ghow', 'games3']],
+    tn: [['.tncreate', 'tn1'], ['#tnopen', 'tn2']],
+    room: [['#tnstage', 'room1'], ['#tnroom [data-act="tnshare"]', 'room2'], ['#tnroom [data-act="tnstart"]', 'room3'], ['#tnchat .tc-bar', 'room4']]
+  };
+  const tourEl = sel => { const el = document.querySelector(sel); if (!el) return null; const r = el.getBoundingClientRect(); return r.width > 4 && r.height > 4 ? el : null; };
+  function tourWhich() {
+    const sc = S.screen;
+    if (sc === 'menu') return 'home';
+    if (sc === 'games') return 'games';
+    if (sc === 'profile') return S.pf ? 'profile' : null;
+    if (sc === 'ck' && !S.ck && !S.ckConn && S.ckTab === 'tn' && initData) return 'tn';
+    if (sc === 'cs' && !S.cs && !S.csConn && S.csTab === 'tn' && initData) return 'tn';
+    if (sc === 'tn' && S.tn && S.tn.status === 'waiting' && !S.tn.paused) return 'room';
+    return null;
+  }
+  let tourT = null;
+  function tourHook(tries = 0) {
+    clearTimeout(tourT);
+    tourT = setTimeout(() => {
+      if (S.tour || S.screen === 'onboard' || document.querySelector('.sheet-bg')) return;
+      const n = tourWhich();
+      if (!n) { if (S.screen === 'tn' && !S.tn && tries < 8) tourHook(tries + 1); return; }   // the room is still loading
+      if (store.get('tour_' + n, false)) return;
+      const steps = TOURS[n].filter(st => tourEl(st[0]));
+      if (!steps.length) { if (tries < 8) tourHook(tries + 1); return; }
+      tourStart(n, steps);
+    }, tries ? 500 : 650);
+  }
+  function tourStart(n, steps) {
+    S.tour = { n, steps, i: 0, screen: S.screen };
+    const o = document.createElement('div');
+    o.id = 'tour'; o.setAttribute('role', 'dialog'); o.setAttribute('aria-modal', 'true');
+    o.innerHTML = `<div class="tour-hole"></div><div class="tour-tip"><i class="tour-arr" aria-hidden="true"></i><b class="tour-t"></b><p class="tour-p"></p>
+      <div class="tour-foot"><span class="tour-dots"></span><button class="tour-skip" type="button"></button><button class="tour-next btn primary" type="button"></button></div></div>`;
+    document.body.appendChild(o);
+    o.addEventListener('click', e => {
+      if (e.target.closest('.tour-skip')) tourClose(true);
+      else if (e.target.closest('.tour-next') || e.target.closest('.tour-hole')) { haptic('selectionChanged'); tourGo(S.tour.i + 1); }
+    });
+    window.addEventListener('resize', tourPlace);
+    document.addEventListener('keydown', tourKey);
+    tourGo(0);
+  }
+  const tourKey = e => { if (e.key === 'Escape' && S.tour) tourClose(true); };
+  function tourGo(i) {
+    const T = S.tour; if (!T) return;
+    while (i < T.steps.length && !tourEl(T.steps[i][0])) i++;   // its button went away meanwhile
+    if (i >= T.steps.length) { tourClose(true); return; }
+    T.i = i;
+    const [sel, k] = T.steps[i], el = tourEl(sel), o = document.getElementById('tour');
+    if (getComputedStyle(el).position !== 'fixed' && !el.closest('#bnav,#tnchat')) el.scrollIntoView({ block: 'center' });
+    o.querySelector('.tour-t').textContent = t('tu_' + k + 't');
+    o.querySelector('.tour-p').textContent = t('tu_' + k);
+    o.querySelector('.tour-dots').textContent = T.steps.length > 1 ? (i + 1) + ' / ' + T.steps.length : '';
+    const last = i === T.steps.length - 1;
+    o.querySelector('.tour-next').textContent = t(last ? 'tourDone' : 'tourNext');
+    const sk = o.querySelector('.tour-skip'); sk.textContent = t('tourSkip'); sk.hidden = last;
+    requestAnimationFrame(tourPlace);
+  }
+  function tourPlace() {
+    const T = S.tour, o = document.getElementById('tour'); if (!T || !o) return;
+    const [sel, , withNext] = T.steps[T.i], el = tourEl(sel); if (!el) return;
+    let r = el.getBoundingClientRect();
+    const nx = withNext && el.nextElementSibling;
+    if (nx) { const q = nx.getBoundingClientRect(); r = { left: Math.min(r.left, q.left), top: r.top, right: Math.max(r.right, q.right), bottom: q.bottom }; }
+    const vw = window.innerWidth, vh = window.innerHeight, pad = 6;
+    const hole = { x: Math.max(4, r.left - pad), y: Math.max(4, r.top - pad) };
+    hole.w = Math.min(vw - 4, r.right + pad) - hole.x; hole.h = Math.min(vh - 4, r.bottom + pad) - hole.y;
+    Object.assign(o.querySelector('.tour-hole').style, { left: hole.x + 'px', top: hole.y + 'px', width: hole.w + 'px', height: hole.h + 'px' });
+    const tip = o.querySelector('.tour-tip'), tw = tip.offsetWidth, th = tip.offsetHeight;
+    const below = vh - (hole.y + hole.h) >= th + 18 || hole.y < th + 18;
+    let top = below ? hole.y + hole.h + 12 : hole.y - th - 12;
+    top = Math.max(8, Math.min(vh - th - 8, top));
+    const cx = hole.x + hole.w / 2, left = Math.max(12, Math.min(vw - tw - 12, cx - tw / 2));
+    tip.style.top = top + 'px'; tip.style.left = left + 'px';
+    tip.classList.toggle('below', below); tip.classList.toggle('above', !below);
+    tip.querySelector('.tour-arr').style.left = Math.max(14, Math.min(tw - 30, cx - left - 8)) + 'px';
+  }
+  // seen = true: finished or skipped, don't show this part again. false: the screen changed under it, show it next time.
+  function tourClose(seen) {
+    const T = S.tour; if (!T) return;
+    if (seen) store.set('tour_' + T.n, true);
+    S.tour = null; clearTimeout(tourT);
+    const o = document.getElementById('tour'); if (o) o.remove();
+    window.removeEventListener('resize', tourPlace);
+    document.removeEventListener('keydown', tourKey);
+  }
+  function tourReset() { Object.keys(TOURS).forEach(n => store.set('tour_' + n, false)); }
+
   function render() {
+    if (S.tour && S.tour.screen !== S.screen) tourClose(false);
     if (tg && tg.BackButton) { if (S.screen === 'menu' || S.screen === 'onboard') tg.BackButton.hide(); else tg.BackButton.show(); }
     ({ onboard: renderOnboard, profile: renderProfile, menu: renderMenu, intro: renderIntro, test: renderTest, result: renderResult, review: renderReview, about: renderAbout, board: renderBoard, ck: renderCk, drill: renderDrill, cs: renderCs, games: renderGames, tn: renderTn, watch: renderWatch })[S.screen]();
     bottomNav();
     chatRender();
     window.scrollTo(0, 0);
+    tourHook();
   }
 
   /* ---------------- Flow ---------------- */
@@ -2592,7 +2698,7 @@
 
   // First visit inside Telegram: explain the reminders and ask once (again after 3 days, max twice).
   function maybeAskNotify() {
-    if (!initData || store.get('notifyOn', false) || S.screen === 'ck' || S.screen === 'cs' || S.screen === 'test' || S.screen === 'onboard' || !S.pf) return;   // never over a game, a test or the first-open form
+    if (!initData || S.tour || store.get('notifyOn', false) || S.screen === 'ck' || S.screen === 'cs' || S.screen === 'test' || S.screen === 'onboard' || !S.pf) return;   // never over a game, a test or the first-open form
     const ask = store.get('notifyAsk', { n: 0, at: 0 });
     if (ask.n >= 2 || Date.now() - ask.at < 3 * 86400000) return;
     store.set('notifyAsk', { n: ask.n + 1, at: Date.now() });
@@ -2677,7 +2783,7 @@
         break;
       }
       case 'cksq': ckTap(+b.dataset.i); break;
-      case 'cktab': S.ckTab = b.dataset.t; clearInterval(S.ckLobbyTimer); S.ckLobbyTimer = null; renderCk(); break;
+      case 'cktab': S.ckTab = b.dataset.t; clearInterval(S.ckLobbyTimer); S.ckLobbyTimer = null; renderCk(); tourHook(); break;
       case 'ckfriend': ckStartOnline('ck_new', { color: b.dataset.c }); break;
       case 'ckopen': ckStartOnline('ck_new', { color: 'random', open: true }); break;
       case 'ckinvite': ckStartOnline('ck_invite', { target: b.dataset.id, color: 'random' }); break;
@@ -2703,7 +2809,7 @@
       }
       case 'cssq': csTap(+b.dataset.i); break;
       case 'cspromo': { const G = S.cs; if (!G || !G.promo) break; const p = +b.dataset.p, pr = G.promo; G.promo = null; if (!p) { G.sel = null; render(); break; } const m = CH.moves(G.s).find(x => x.from === pr.from && x.to === pr.to && x.promo === p); if (m) { render(); csPlay(m); } break; }
-      case 'cstab': S.csTab = b.dataset.t; clearInterval(S.csLobbyTimer); S.csLobbyTimer = null; renderCs(); break;
+      case 'cstab': S.csTab = b.dataset.t; clearInterval(S.csLobbyTimer); S.csLobbyTimer = null; renderCs(); tourHook(); break;
       case 'csfriend': csStartOnline('cs_new', { color: b.dataset.c }); break;
       case 'csopen': csStartOnline('cs_new', { color: 'random', open: true }); break;
       case 'csinvite': csStartOnline('cs_invite', { target: b.dataset.id, color: 'random' }); break;
@@ -2717,6 +2823,15 @@
       case 'obgo': obGo(); break;
       case 'pfav': if (S.pfEdit) { S.pfEdit.av = +b.dataset.a; app.querySelectorAll('[data-act="pfav"]').forEach(x => { const on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-checked', on); }); haptic('selectionChanged'); } break;
       case 'pfsave': pfSave(); break;
+      case 'tourreset': tourReset(); toast(t('tourReplayed')); go('menu'); break;
+      case 'gplay': {   // a game card's two doors: against the bot, or the tournament
+        const k = b.dataset.g, tab = b.dataset.t, G = S[k];
+        if (tab === 'tn' && tnActive()) { tnShowRoom(); break; }
+        const open = () => { stopTimers(); if (S[k] && S[k].over) S[k] = null; S[k + 'Board'] = null; S[k + 'Lobby'] = null; S[k + 'Tab'] = tab; go(k); };
+        if (tab === 'tn' && G && !G.over && !G.online) confirmBox(t('gmQuitBot'), ok => { if (ok) { S[k] = null; open(); } });
+        else open();
+        break;
+      }
       case 'pfretry': S.pfState = 'idle'; render(); break;
       case 'pfboard': stopTimers(); S.boardMode = b.dataset.m; S.board = null; S.boardErr = false; go('board'); break;
       case 'pfgame': stopTimers(); S[b.dataset.m + 'Board'] = null; go(b.dataset.m === 'cs' ? 'cs' : 'ck'); break;
@@ -2798,12 +2913,13 @@
       if (initData) ckStartOnline('ck_join', { id: m[0] }); else { render(); toast(t('ckNeedTg')); }
       return true;
     }
-    // Buttons in the bot's section messages: ?go=test | geo | ck | cs | games
+    // Buttons in the bot's section messages: ?go=test | geo | ck | cs | games | profile
     const g = q.get('go') || (sp.startsWith('go_') ? sp.slice(3) : '');
     if (g === 'test') { S.mode = 'full'; go('intro'); }
     else if (g === 'ck') { S.ckTab = 'bot'; go('ck'); }
     else if (g === 'cs') { S.csTab = 'bot'; go('cs'); }
     else if (g === 'games') go('games');
+    else if (g === 'profile') go(initData ? 'profile' : 'menu');
     else if (g === 'geo') { const h = document.getElementById('sec-geo'); if (h) h.scrollIntoView({ block: 'start' }); }
     else return false;
     return true;

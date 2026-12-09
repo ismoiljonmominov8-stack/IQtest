@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>IQ test</title>
+<title>Genius Games</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <link rel="preload" href="font/nunito-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <style>
@@ -645,6 +645,61 @@ button.wcard:active{transform:scale(.98)}
 .rchip[hidden]{display:none}
 .tnnote{text-align:center;margin-top:-4px}
 @media (prefers-reduced-motion: reduce){.ra.walk .rw img{animation:none}}
+
+/* game cards: two clear doors per game */
+.glist{display:flex;flex-direction:column;gap:14px;margin-bottom:8px}
+.gcard{--g1:#b59df7;--g2:#ffbfa6;--d:#8a68ef;border-radius:26px;padding:14px;background:linear-gradient(120deg,var(--g1),var(--g2));box-shadow:0 8px 20px color-mix(in srgb,var(--d) 26%,transparent);color:var(--pill-ink)}
+.gcard.g-cs{--g1:#93a6ff;--g2:#f3b4d6;--d:#5868e6}
+.gc-head{display:flex;align-items:center;gap:12px;margin:0 2px 12px}
+.gc-ic{flex:none;width:48px;height:48px;border-radius:50%;background:var(--d);display:grid;place-items:center;box-shadow:0 3px 8px color-mix(in srgb,var(--d) 40%,transparent)}
+.gc-ic svg{width:24px;height:24px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.gc-tx{display:flex;flex-direction:column;min-width:0}
+.gc-tx b{font-size:21px;font-weight:900;line-height:1.15}
+.gc-tx span{font-size:13.5px;font-weight:700;opacity:.8}
+.gc-btns{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.gbtn{border:0;border-radius:18px;min-height:70px;padding:10px 6px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;text-align:center;color:#1d1846;font:inherit;cursor:pointer;transition:transform .12s}
+.gbtn:active{transform:scale(.97)}
+.gbtn b{font-size:16.5px;font-weight:900;line-height:1.15}
+.gbtn small{font-size:12px;font-weight:700;opacity:.72;line-height:1.2}
+.gbtn.bot{background:rgba(255,255,255,.9);box-shadow:0 4px 0 rgba(29,24,70,.12)}
+.gbtn.tn{background:linear-gradient(180deg,#ffe07a,#ffc43d);box-shadow:0 4px 0 #dc9c17,0 6px 14px rgba(220,156,23,.35)}
+/* "how a tournament works" in 3 steps */
+.ghow{background:var(--card);border-radius:22px;padding:16px 16px 4px;margin:16px 0 12px;box-shadow:0 4px 14px rgba(60,40,140,.08)}
+.ghow h3{margin:0 0 12px;font-size:18px;font-weight:900}
+.ghow ol{list-style:none;margin:0;padding:0}
+.ghow li{display:flex;gap:12px;align-items:flex-start;padding-bottom:14px;position:relative}
+.ghow li:not(:last-child)::after{content:"";position:absolute;left:15px;top:36px;bottom:4px;border-left:2px dashed color-mix(in srgb,#7b5cf0 40%,transparent)}
+.ghow li i{flex:none;width:32px;height:32px;border-radius:50%;background:#7b5cf0;color:#fff;font-style:normal;font-weight:900;display:grid;place-items:center}
+.ghow li span{display:flex;flex-direction:column;gap:2px;font-size:14.5px;line-height:1.35;color:var(--muted);min-width:0}
+.ghow li b{color:var(--ink);font-size:15.5px}
+/* bot / tournament switch inside a game */
+.gmode{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;margin:4px 0 10px}
+.gmode button{border:2px solid transparent;border-radius:20px;background:var(--card);padding:12px 6px;display:flex;flex-direction:column;align-items:center;gap:2px;font:inherit;color:var(--ink);cursor:pointer;box-shadow:0 3px 10px rgba(60,40,140,.08)}
+.gmode .gm-ic{font-size:26px;line-height:1.15}
+.gmode b{font-size:16px;font-weight:900}
+.gmode small{font-size:12px;color:var(--muted);font-weight:700;text-align:center;line-height:1.2}
+.gmode button.on{border-color:#7b5cf0;background:color-mix(in srgb,#7b5cf0 12%,var(--card))}
+.gmode button.m-tn.on{border-color:#e0a21f;background:color-mix(in srgb,#ffc43d 24%,var(--card))}
+.tncreate{display:flex;flex-direction:column;align-items:center;gap:2px;min-height:64px;margin-top:6px}
+.tncreate b{font-size:18px;font-weight:900}.tncreate small{font-size:12.5px;opacity:.88;font-weight:700}
+.pftour{margin-top:10px}
+/* guide: dimmed screen, a lit hole over the real button, a bubble with Next / Skip */
+#tour{position:fixed;inset:0;z-index:40}
+.tour-hole{position:absolute;border-radius:18px;box-shadow:0 0 0 200vmax rgba(14,10,40,.66);outline:3px solid #ffd25e;outline-offset:2px;transition:left .28s ease,top .28s ease,width .28s ease,height .28s ease}
+@media (prefers-reduced-motion:no-preference){.tour-hole{animation:tourpulse 1.6s ease-in-out infinite}}
+@keyframes tourpulse{50%{outline-offset:6px;outline-color:rgba(255,210,94,.5)}}
+.tour-tip{position:absolute;width:min(340px,calc(100vw - 24px));box-sizing:border-box;background:#fff;color:#1d1846;border-radius:18px;padding:14px 16px 12px;box-shadow:0 12px 30px rgba(0,0,0,.3);transition:top .28s ease,left .28s ease}
+.tour-t{display:block;font-size:17px;font-weight:900;margin-bottom:4px;position:relative}
+.tour-p{margin:0 0 12px;font-size:14.5px;line-height:1.4;color:#4a4670;position:relative}
+.tour-foot{display:flex;align-items:center;gap:8px;position:relative}
+.tour-dots{font-size:12.5px;font-weight:800;color:#8d88b3;margin-right:auto}
+.tour-skip{border:0;background:none;color:#6f6a99;font:inherit;font-weight:700;font-size:13.5px;padding:8px 4px;cursor:pointer}
+.tour-next{min-height:40px;padding:8px 18px;border-radius:12px}
+.tour-arr{position:absolute;width:16px;height:16px;background:#fff;transform:rotate(45deg)}
+.tour-tip.below .tour-arr{top:-7px}.tour-tip.above .tour-arr{bottom:-7px}
+
+@media (max-width:370px){.brand{gap:4px}.brand b{font-size:18px}.brand-pet{width:40px;height:36px;background-size:320px 36px}#bnav button{font-size:11px}}
+@media (max-width:340px){.brand-pet{display:none}}
 </style>
 </head>
 <body>
@@ -653,9 +708,9 @@ button.wcard:active{transform:scale(.98)}
 </defs></svg>
 <main id="app"></main>
 <script src="gen.js?v=16"></script>
-<script src="i18n.js?v=32"></script>
+<script src="i18n.js?v=33"></script>
 <script src="ck.js?v=1"></script>
 <script src="ch.js?v=1"></script>
-<script src="app.js?v=34"></script>
+<script src="app.js?v=36"></script>
 </body>
 </html>
