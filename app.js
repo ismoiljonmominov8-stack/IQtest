@@ -1236,7 +1236,7 @@
     const endSub = !G.over ? '' : csEndText(G);
     app.innerHTML = `${top(t('cs'))}
       <div class="ckbar${G.online ? ' on' : ''}"><span class="ckchip ckopp">${G.online ? (G.tourney ? '🏆 ' : '👤 ') : ''}${oppName}</span><span class="ckchip"><i class="ckdot ${G.me === 1 ? 'w' : 'b'}"></i>${t(G.me === 1 ? 'ckc_white' : 'ckc_black')}</span><span class="ckst ${G.s.t === G.me && !G.over ? 'me' : ''}${check ? ' chk' : ''}">${status}</span>
-        ${G.online && !G.over ? `<span class="ckchip ckclock${G.s.t === G.me ? ' me' : ''}" id="ckclock">⏱ ${ckClock(G)}</span>` : ''}</div>
+        ${G.online && !G.over ? csClocksHTML(G) : ''}</div>
       ${csCapRow(-G.me, G)}
       <div class="ckwrap"><div class="ckb csb" id="csb">${csBoardHTML()}</div></div>
       ${csCapRow(G.me, G)}
@@ -1382,7 +1382,7 @@
   function csFromServer(v) {
     const over = v.status !== 'over' ? null : v.result === null ? 'cancel' : v.result === 0 ? 'draw' : v.result === v.me ? 'win' : 'lose';
     return { online: true, id: v.id, version: v.version, me: v.me, s: v.board, last: v.last, plies: v.plies,
-      status: v.status, over, reason: v.reason, opp: v.opp, left: v.left, leftAt: Date.now(), ranked: v.ranked, creator: v.creator, open: v.open, tourney: tnAdopt(v),
+      status: v.status, over, reason: v.reason, opp: v.opp, left: v.left, clocks: v.clocks || null, leftAt: Date.now(), ranked: v.ranked, creator: v.creator, open: v.open, tourney: tnAdopt(v),
       sel: null, promo: null, busy: false, pieces: csPiecesOf(v.board.b) };
   }
   function csOpen(v) {
@@ -1445,12 +1445,21 @@
     const link = csLink(S.cs.id);
     (navigator.clipboard ? navigator.clipboard.writeText(link) : Promise.reject()).then(() => toast(t('ckCopied')), () => toast(link));
   }
+  // Blitz: each player's own clock. Only the side to move counts down (from the last server update).
+  const csClockSec = (G, side) => { const c = G.clocks, base = side === 1 ? c.w : c.b, run = G.s.t === side && !G.over; return Math.max(0, Math.round(base - (run ? (Date.now() - G.leftAt) / 1000 : 0))); };
+  const mmssS = s => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+  function csClocksHTML(G) {
+    if (!G.clocks) return `<span class="ckchip ckclock${G.s.t === G.me ? ' me' : ''}" id="ckclock">⏱ ${ckClock(G)}</span>`;   // a game from before the clocks
+    return [-G.me, G.me].map(side => { const sec = csClockSec(G, side);
+      return `<span class="ckchip ckclock cs2${G.s.t === side ? ' run' : ''}${side === G.me ? ' me' : ''}${sec < 30 ? ' low' : ''}" data-side="${side}">${t(side === G.me ? 'csClockMe' : 'csClockOpp')} ⏱ <b>${mmssS(sec)}</b></span>`; }).join('');
+  }
   function csTickStart() {
     if (S.csTick) return;
     S.csTick = setInterval(() => {
       const G = S.cs, el = document.getElementById('ckclock');
       if (!G || !G.online || G.over || S.screen !== 'cs') { clearInterval(S.csTick); S.csTick = null; return; }
       if (el) el.textContent = '⏱ ' + ckClock(G);
+      if (G.clocks) document.querySelectorAll('.ckclock.cs2').forEach(ch => { const side = Number(ch.dataset.side), sec = csClockSec(G, side); ch.querySelector('b').textContent = mmssS(sec); ch.classList.toggle('low', sec < 30); });
     }, 1000);
   }
   async function csPoll() {
@@ -1479,12 +1488,12 @@
     if (oppMove) {
       const m = v.last;
       csMovePieces(G, m, v.board.b);
-      Object.assign(G, { s: v.board, last: m, plies: v.plies, version: v.version, status: v.status, left: v.left, leftAt: Date.now(), ranked: v.ranked, opp: v.opp, sel: null, promo: null });
+      Object.assign(G, { s: v.board, last: m, plies: v.plies, version: v.version, status: v.status, left: v.left, clocks: v.clocks || null, leftAt: Date.now(), ranked: v.ranked, opp: v.opp, sel: null, promo: null });
       haptic('impactOccurred', m.cap ? 'medium' : 'light');
       if (S.screen === 'cs') csSync();
       await new Promise(x => setTimeout(x, 280));
     } else if (v.last && v.last.by === G.me && v.plies === G.plies && !wasWaiting) {
-      Object.assign(G, { version: v.version, left: v.left, leftAt: Date.now(), status: v.status, ranked: v.ranked });
+      Object.assign(G, { version: v.version, left: v.left, clocks: v.clocks || null, leftAt: Date.now(), status: v.status, ranked: v.ranked });
     } else {
       const fresh = csFromServer(v);
       if (G.s && G.s.b.join() === v.board.b.join()) fresh.pieces = G.pieces;
@@ -1522,7 +1531,7 @@
       if (S.screen === 'cs') render(); return;
     }
     const v = r.game;
-    Object.assign(G, { version: v.version, left: v.left, leftAt: Date.now(), status: v.status, ranked: v.ranked, s: v.board });
+    Object.assign(G, { version: v.version, left: v.left, clocks: v.clocks || null, leftAt: Date.now(), status: v.status, ranked: v.ranked, s: v.board });
     if (v.status === 'over') { G.over = v.result === 0 ? 'draw' : v.result === G.me ? 'win' : 'lose'; G.reason = v.reason; S.csBoard = null; haptic('notificationOccurred', G.over === 'win' ? 'success' : 'warning'); }
     setTimeout(() => { if (S.screen === 'cs' && S.cs === G) render(); }, 280);
   }
@@ -1733,7 +1742,7 @@
     return h;
   }
   /* the room */
-  const tnRoundName = (T, r) => { const left = T.size >> r; return t(left === 2 ? 'tnR_final' : left === 4 ? 'tnR_semi' : 'tnR_quarter'); };
+  const tnRoundName = (T, r) => { const left = T.size >> r; return left > 8 ? t('tnR_n', { n: left / 2 }) : t(left === 2 ? 'tnR_final' : left === 4 ? 'tnR_semi' : 'tnR_quarter'); };
   const tnLeft = T => Math.max(0, Math.ceil(((T.drawIn || 0) - (Date.now() - (S.tnRecvAt || Date.now()))) / 1000));
   // The room: the library scene with everyone's character on top, the status and buttons under it.
   // The scene is built once per visit (#tnstage); state changes only redraw #tnroom and move the characters.
@@ -1763,13 +1772,19 @@
       document.querySelectorAll('[data-cd]').forEach(el => { el.textContent = v; });
     }, 250);
   }
-  const tnLeftMs = T => Math.max(0, (T.drawIn || 0) - (Date.now() - (S.tnRecvAt || Date.now())));
+  // time on the room clock: the gathering countdown, then (countdown over, 2+ players) the time until it starts by itself
+  const tnLeftMs = T => Math.max(0, (T.autoIn != null ? T.autoIn : (T.drawIn || 0)) - (Date.now() - (S.tnRecvAt || Date.now())));
   function tnRoomHTML() {
     const T = S.tn, me = T.players.find(p => p.me);
     const name = i => (i === null || i === undefined || !T.players[i]) ? null : T.players[i];
     let head, body = '';
     if (T.status === 'waiting' || T.status === 'countdown') {
-      if (!T.paused) {
+      if (T.autoIn != null) {
+        // countdown over with 2+ players: the creator starts now or waits 30 s more; otherwise it starts by itself
+        head = `<div class="tncd" data-cd aria-live="off">${mmss(tnLeftMs(T))}</div><b>${t('tnDecideT', { k: T.count })}</b><span>${t(T.creator ? 'tnDecideSub' : 'tnDecideWait')}</span>`;
+        if (T.creator) body += `<div class="tndecide"><button class="btn primary ckstart tnplay" data-act="tnstart">▶ ${t('tnStartNow')}</button><button class="btn ghost tnmore" data-act="tnmore">⏱ ${t('tnMore')}</button></div>`;
+        body += `<button class="btn ghost ckcopy1" data-act="tnshare">📨 ${t('tnInvite')}</button>`;
+      } else if (!T.paused) {
         head = `<div class="tncd" data-cd aria-live="off">${mmss(tnLeftMs(T))}</div><b>${t('tnGather', { k: T.count, z: T.max || 8 })}</b><span>${t('tnGatherSub')}</span>`;
         if (T.creator && T.count >= 2) body += `<button class="btn primary ckstart tnplay" data-act="tnstart">▶ ${t('tnStartNow')}</button>`;
         body += `<button class="btn primary share-big wait-share" data-act="tnshare"><span class="sb-ic" aria-hidden="true">📨</span><span>${t('tnInvite')}</span></button>
@@ -2025,6 +2040,7 @@
     const T = S.tn, sc = sceneState(), root = document.getElementById('rscene');
     if (!T || !root) return;
     const roles = sceneRoles(T), keep = new Set();
+    root.classList.toggle('crowd', T.players.length > 12);
     for (const p of T.players) {
       keep.add(p.k);
       let a = sc.actors[p.k];
@@ -2176,6 +2192,7 @@
       const b = sc.bubbles[a.k], el = a.el && a.el.querySelector('.rb');
       if (!el) continue;
       const on = !!(b && b.until > now);
+      if (a.el.classList.contains('talk') !== on) a.el.classList.toggle('talk', on);   // in a crowd, only talkers show their name
       if (!on) { if (!el.hidden) el.hidden = true; if (b) delete sc.bubbles[a.k]; continue; }
       if (el.textContent !== b.t) el.textContent = b.t;
       el.hidden = false;
@@ -2837,6 +2854,7 @@
       case 'pfgame': stopTimers(); S[b.dataset.m + 'Board'] = null; go(b.dataset.m === 'cs' ? 'cs' : 'ck'); break;
       case 'tnstart': tnControl('start'); break;
       case 'tnretry': tnControl('retry'); break;
+      case 'tnmore': tnControl('more'); break;
       case 'tnend': tnControl('end'); break;
       case 'tnnew': tnNew(b.dataset.g === 'cs' ? 'cs' : 'ck'); break;
       case 'tnjoin': tnJoin(b.dataset.id); break;
