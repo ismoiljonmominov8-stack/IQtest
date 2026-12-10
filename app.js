@@ -773,6 +773,7 @@
         ${G.online && !G.over ? `<span class="ckchip ckclock${G.turn === G.me ? ' me' : ''}" id="ckclock">⏱ ${ckClock(G)}</span>` : ''}
         <span class="ckcount"><i class="ckdot w"></i>${caps(1)} <i class="ckdot b"></i>${caps(-1)}</span></div>
       <div class="ckwrap"><div class="ckb" id="ckb">${ckBoardHTML()}</div></div>
+      ${bdToolsHTML()}
       ${G.over ? `<div class="ckend ${G.over}"><div class="pet-big" aria-hidden="true"><div class="${G.over === 'win' ? 'pet-walkbig' : 'pet-read'}"></div></div>
         <b>${status}</b><span>${endSub}</span></div>` : ''}
       <div class="ckact">
@@ -844,8 +845,9 @@
     void ms;
   }
   function ckCommit(m) {
-    const G = S.ck, wasMan = Math.abs(G.b[m.from]) === 1;
+    const G = S.ck, wasMan = Math.abs(G.b[m.from]) === 1, before = G.b;
     G.b = CK.apply(G.b, m);
+    ckFxMove(m, before, G.b);
     const p = G.pieces.find(x => x.cell === m.from);
     G.pieces = G.pieces.filter(x => !m.caps.includes(x.cell));
     p.cell = m.to; p.v = G.b[m.to];
@@ -855,7 +857,7 @@
     haptic('impactOccurred', m.caps.length ? 'medium' : 'light');
     if (!CK.moves(G.b, G.turn).length) G.over = G.turn === G.me ? 'lose' : 'win';
     else if (G.quiet >= 30) G.over = 'draw';   // 15 moves each with only kings moving and nothing taken
-    if (G.over) { haptic('notificationOccurred', G.over === 'win' ? 'success' : 'warning'); setTimeout(() => { if (S.screen === 'ck') render(); }, 450); }
+    if (G.over) { haptic('notificationOccurred', G.over === 'win' ? 'success' : 'warning'); fxEnd(G.id, G.plies, G.over, document.getElementById('ckb')); setTimeout(() => { if (S.screen === 'ck') render(); }, 450); }
   }
   async function ckBot() {
     const G = S.ck; G.busy = true;
@@ -995,6 +997,8 @@
       const G = S.ck, el = document.getElementById('ckclock');
       if (!G || !G.online || G.over || S.screen !== 'ck') { clearInterval(S.ckTick); S.ckTick = null; return; }
       if (el) el.textContent = '⏱ ' + ckClock(G);
+      const sec = Math.round((G.left || 0) - (Date.now() - G.leftAt) / 1000);
+      if (G.turn === G.me && sec > 0 && sec <= 10 && G.tk !== sec) { G.tk = sec; SFX.play('tick'); if (el) el.classList.add('low'); }
     }, 1000);
   }
   // Waits for the other player: the server answers as soon as something changes (or after ~20 s).
@@ -1031,6 +1035,7 @@
         G.pieces = G.pieces.filter(x => !m.caps.includes(x.cell));
         p.cell = m.path[m.path.length - 1]; p.v = v.board[p.cell];
         haptic('impactOccurred', m.caps.length ? 'medium' : 'light');
+        ckFxMove(m, G.b, v.board);
       }
       if (S.ck !== G) return;
       Object.assign(G, { b: v.board, turn: v.turn, last: v.last, plies: v.plies, version: v.version, status: v.status, left: v.left, leftAt: Date.now(), ranked: v.ranked, opp: v.opp, sel: null, selId: null, steps: [], busy: false });
@@ -1047,6 +1052,7 @@
       N.over = v.result === null ? 'cancel' : v.result === 0 ? 'draw' : v.result === N.me ? 'win' : 'lose';
       N.reason = v.reason; N.ranked = v.ranked;
       haptic('notificationOccurred', N.over === 'win' ? 'success' : 'warning');
+      fxEnd(N.id, v.plies, N.over, document.getElementById('ckb'));
       S.ckBoard = null;
     }
     if (wasWaiting && v.status === 'active' && !N.over) { haptic('notificationOccurred', 'success'); ckConn('ok', N.opp && N.opp.name); return; }
@@ -1059,7 +1065,9 @@
     const p = G.pieces.find(x => x.cell === m.from);
     G.pieces = G.pieces.filter(x => !m.caps.includes(x.cell));
     p.cell = m.to; p.v = m.king ? 2 * G.me : G.b[m.from];
+    const before = G.b;
     G.b = CK.apply(G.b, m); G.turn = -G.turn; G.last = Object.assign({ by: G.me }, m); G.plies++;
+    ckFxMove(m, before, G.b);
     G.sel = null; G.selId = null; G.steps = [];
     haptic('impactOccurred', m.caps.length ? 'medium' : 'light');
     ckSync();
@@ -1240,6 +1248,7 @@
       ${csCapRow(-G.me, G)}
       <div class="ckwrap"><div class="ckb csb" id="csb">${csBoardHTML()}</div></div>
       ${csCapRow(G.me, G)}
+      ${bdToolsHTML()}
       ${G.promo ? csPromoHTML() : ''}
       ${G.over ? `<div class="ckend ${G.over}"><div class="pet-big" aria-hidden="true"><div class="${G.over === 'win' ? 'pet-walkbig' : 'pet-read'}"></div></div>
         <b>${status}</b><span>${endSub}</span></div>` : ''}
@@ -1323,6 +1332,7 @@
   }
   function csCommit(m) {
     const G = S.cs, ns = CH.apply(G.s, m);
+    csFxMove(m, G.s, ns);
     csMovePieces(G, m, ns.b);
     G.s = ns; G.last = m; G.sel = null;
     haptic('impactOccurred', m.cap ? 'medium' : 'light');
@@ -1330,6 +1340,7 @@
     if (st) {
       G.over = st.result === 0 ? 'draw' : st.result === G.me ? 'win' : 'lose'; G.reason = st.reason;
       haptic('notificationOccurred', G.over === 'win' ? 'success' : 'warning');
+      fxEnd(G.id, G.plies, G.over, document.getElementById('csb'));
       setTimeout(() => { if (S.screen === 'cs') render(); }, 450);
     }
   }
@@ -1459,6 +1470,8 @@
       const G = S.cs, el = document.getElementById('ckclock');
       if (!G || !G.online || G.over || S.screen !== 'cs') { clearInterval(S.csTick); S.csTick = null; return; }
       if (el) el.textContent = '⏱ ' + ckClock(G);
+      const sec = G.clocks ? csClockSec(G, G.me) : Math.round((G.left || 0) - (Date.now() - G.leftAt) / 1000);
+      if (G.s.t === G.me && sec > 0 && sec <= 10 && G.tk !== sec) { G.tk = sec; SFX.play('tick'); }
       if (G.clocks) document.querySelectorAll('.ckclock.cs2').forEach(ch => { const side = Number(ch.dataset.side), sec = csClockSec(G, side); ch.querySelector('b').textContent = mmssS(sec); ch.classList.toggle('low', sec < 30); });
     }, 1000);
   }
@@ -1487,6 +1500,7 @@
     const oppMove = v.last && v.last.by !== G.me && v.plies === G.plies + 1 && G.status === 'active' && !G.busy;
     if (oppMove) {
       const m = v.last;
+      csFxMove(m, G.s, v.board);
       csMovePieces(G, m, v.board.b);
       Object.assign(G, { s: v.board, last: m, plies: v.plies, version: v.version, status: v.status, left: v.left, clocks: v.clocks || null, leftAt: Date.now(), ranked: v.ranked, opp: v.opp, sel: null, promo: null });
       haptic('impactOccurred', m.cap ? 'medium' : 'light');
@@ -1504,6 +1518,7 @@
       N.over = v.result === null ? 'cancel' : v.result === 0 ? 'draw' : v.result === N.me ? 'win' : 'lose';
       N.reason = v.reason; N.ranked = v.ranked;
       haptic('notificationOccurred', N.over === 'win' ? 'success' : 'warning');
+      fxEnd(N.id, v.plies, N.over, document.getElementById('csb'));
       S.csBoard = null;
     }
     if (wasWaiting && v.status === 'active' && !N.over) { haptic('notificationOccurred', 'success'); csConn('ok', N.opp && N.opp.name); return; }
@@ -1513,6 +1528,7 @@
     const G = S.cs;
     G.busy = true;
     const ns = CH.apply(G.s, m);
+    csFxMove(m, G.s, ns);
     csMovePieces(G, m, ns.b);
     G.s = ns; G.last = Object.assign({ by: G.me }, m); G.plies++;
     haptic('impactOccurred', m.cap ? 'medium' : 'light');
@@ -1798,6 +1814,7 @@
       } else {
         head = `<div class="tnic" aria-hidden="true">⏳</div><b>${t('tnGather', { k: T.count, z: T.max || 8 })}</b><span>${t('tnWaitCreator')}</span>`;
       }
+      body += `<button class="tnbd" data-act="bdpick">🎨 ${t('bdWait')}</button>`;   // pick a board while waiting
       body += `<div class="ckact"><button class="btn ghost" data-act="tnleave">${t('tnLeave')}</button></div>`;
     } else if (T.status === 'cancelled') {
       head = `<div class="tnic" aria-hidden="true">⌛</div><b>${t('tnCancelled')}</b>`;
@@ -2713,6 +2730,187 @@
     setTimeout(() => el.remove(), 3500);
   }
 
+  /* ---------------- Sound ----------------
+     Made in code with Web Audio (nothing to download). On by default; the choice is kept on this device.
+     iPhone only lets a page make sound after the first tap, so the sound engine starts on the first touch. */
+  const SFX = (() => {
+    let ctx = null, master = null, noiseBuf = null;
+    const on = () => store.get('sound', true) !== false;
+    function init() {
+      if (ctx) return ctx;
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      try {
+        ctx = new AC(); master = ctx.createGain(); master.gain.value = 0.55; master.connect(ctx.destination);
+        const n = ctx.sampleRate; noiseBuf = ctx.createBuffer(1, n, n);
+        const d = noiseBuf.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+      } catch (e) { ctx = null; }
+      return ctx;
+    }
+    const unlock = () => { if (!on()) return; const c = init(); if (c && c.state === 'suspended') c.resume().catch(() => { }); };
+    ['pointerdown', 'touchstart', 'keydown'].forEach(ev => document.addEventListener(ev, unlock, { passive: true }));
+    function env(g, t0, dur, vol, attack) { g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(vol, t0 + attack); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur); }
+    function tone(f, t0, dur, o = {}) {
+      const osc = ctx.createOscillator(), g = ctx.createGain();
+      osc.type = o.type || 'sine'; osc.frequency.setValueAtTime(f, t0); if (o.f2) osc.frequency.exponentialRampToValueAtTime(o.f2, t0 + dur);
+      env(g, t0, dur, o.vol || 0.3, o.attack || 0.005); osc.connect(g); g.connect(master); osc.start(t0); osc.stop(t0 + dur + 0.03);
+    }
+    function noise(t0, dur, o = {}) {
+      const src = ctx.createBufferSource(), fl = ctx.createBiquadFilter(), g = ctx.createGain();
+      src.buffer = noiseBuf; src.loop = true;
+      fl.type = o.type || 'bandpass'; fl.frequency.setValueAtTime(o.f || 1000, t0); if (o.f2) fl.frequency.exponentialRampToValueAtTime(o.f2, t0 + dur); fl.Q.value = o.q || 1;
+      env(g, t0, dur, o.vol || 0.3, o.attack || 0.003); src.connect(fl); fl.connect(g); g.connect(master);
+      src.start(t0, Math.random() * 0.5); src.stop(t0 + dur + 0.03);
+    }
+    const SOUNDS = {
+      move: t => { noise(t, 0.07, { f: 1800, q: 2, vol: 0.35 }); tone(190, t, 0.09, { type: 'triangle', vol: 0.35, f2: 120 }); },          // wooden "tok"
+      crack: t => { noise(t, 0.16, { type: 'highpass', f: 2500, vol: 0.45 }); noise(t + 0.02, 0.24, { f: 700, f2: 250, q: 0.7, vol: 0.3 }); tone(420, t, 0.12, { type: 'square', vol: 0.06, f2: 90 }); },
+      thunder: (t, k = 0) => { const v = Math.min(0.9, 0.35 + 0.18 * k); noise(t, 0.05, { type: 'highpass', f: 3000, vol: v }); noise(t + 0.02, 0.9 + 0.2 * k, { type: 'lowpass', f: 900, f2: 120, vol: v, attack: 0.01 }); tone(70, t + 0.02, 0.7, { type: 'sawtooth', vol: 0.08 * (1 + k * 0.5), f2: 40 }); },
+      whoosh: t => { noise(t, 0.7, { f: 300, f2: 2400, q: 3, vol: 0.4, attack: 0.15 }); noise(t + 0.3, 0.5, { f: 2400, f2: 500, q: 3, vol: 0.3, attack: 0.05 }); },
+      ding: t => { tone(1318, t, 0.9, { vol: 0.25 }); tone(1976, t + 0.06, 0.8, { vol: 0.15 }); tone(2637, t + 0.12, 0.6, { vol: 0.08 }); },
+      check: t => { tone(440, t, 0.16, { type: 'square', vol: 0.12 }); tone(330, t + 0.17, 0.22, { type: 'square', vol: 0.12 }); },
+      promo: t => [523, 659, 784, 1046].forEach((f, i) => tone(f, t + i * 0.07, 0.35, { type: 'triangle', vol: 0.2 })),
+      win: t => [[523, 0], [659, 0.12], [784, 0.24], [1046, 0.38], [784, 0.55], [1046, 0.65]].forEach(([f, d], i) => tone(f, t + d, i === 5 ? 0.8 : 0.25, { type: 'triangle', vol: 0.22 })),
+      lose: t => [[392, 0], [349, 0.2], [311, 0.4], [262, 0.6]].forEach(([f, d], i) => tone(f, t + d, i === 3 ? 0.7 : 0.28, { vol: 0.2 })),
+      draw: t => { tone(660, t, 0.3, { type: 'triangle', vol: 0.18 }); tone(660, t + 0.3, 0.5, { type: 'triangle', vol: 0.18 }); },
+      tick: t => tone(1600, t, 0.04, { type: 'square', vol: 0.08 })
+    };
+    return {
+      on,
+      set(v) { store.set('sound', !!v); if (v) unlock(); },
+      play(name, delay = 0, k) {
+        if (!on() || !SOUNDS[name]) return;
+        const c = init(); if (!c) return;
+        if (c.state === 'suspended') c.resume().catch(() => { });
+        try { SOUNDS[name](c.currentTime + 0.01 + delay, k); } catch (e) { /* no sound is fine */ }
+      }
+    };
+  })();
+
+  /* ---------------- Move effects ----------------
+     Drawn in a layer laid over the board (outside #app, so a redraw never cuts them short); they never block a
+     move and are over within about a second. Checkers: one piece taken -> it breaks; two or more -> lightning
+     strikes each one in turn; a new king -> a tornado and a crown. Chess: capture breaks, promotion bursts, check rings. */
+  const FX = (() => {
+    const calm = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } };
+    const at = d => ({ x: ((d & 7) + 0.5) * 12.5, y: ((d >> 3) + 0.5) * 12.5 });
+    function layer(board, ms) {
+      const r = board.getBoundingClientRect(), L = document.createElement('div');
+      L.className = 'fxl'; Object.assign(L.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
+      document.body.appendChild(L); setTimeout(() => L.remove(), ms || 1700); return L;
+    }
+    const el = (L, cls, css, html) => { const e = document.createElement('i'); e.className = cls; e.style.cssText = css; if (html) e.innerHTML = html; L.appendChild(e); return e; };
+    function shards(L, d, color, delay = 0) {
+      const p = at(d), w = L.clientWidth || 300;
+      el(L, 'fx-flash', `left:${p.x}%;top:${p.y}%;animation-delay:${delay}ms`);
+      for (let i = 0; i < 9; i++) {
+        const a = i / 9 * Math.PI * 2 + Math.random() * 0.6, dist = w * (0.07 + Math.random() * 0.07);
+        el(L, 'fx-sh', `left:${p.x}%;top:${p.y}%;background:${color};--dx:${(Math.cos(a) * dist).toFixed(1)}px;--dy:${(Math.sin(a) * dist + w * 0.02).toFixed(1)}px;--r:${Math.round(Math.random() * 540 - 270)}deg;animation-delay:${delay}ms`);
+      }
+    }
+    function bolt(L, d, delay) {
+      const p = at(d), svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('class', 'fx-bolt'); svg.setAttribute('viewBox', '0 0 100 100'); svg.setAttribute('preserveAspectRatio', 'none');
+      let x = p.x + (Math.random() * 24 - 12), y = -8; const pts = [[x, y]];
+      while (y < p.y - 6) { y = Math.min(p.y, y + 7 + Math.random() * 9); x = Math.min(98, Math.max(2, x + (Math.random() * 16 - 8) + (p.x - x) * 0.25)); pts.push([x, y]); }
+      pts.push([p.x, p.y]);
+      const pl = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
+      pl.setAttribute('points', pts.map(q => q[0].toFixed(1) + ',' + q[1].toFixed(1)).join(' '));
+      svg.appendChild(pl); svg.style.animationDelay = delay + 'ms'; L.appendChild(svg);
+    }
+    function shake(board, delay) { setTimeout(() => { board.classList.remove('fx-shake'); void board.offsetWidth; board.classList.add('fx-shake'); setTimeout(() => board.classList.remove('fx-shake'), 420); }, delay); }
+    const colorOf = (board, white) => getComputedStyle(board).getPropertyValue(white ? '--pw2' : '--pb2').trim() || (white ? '#eee' : '#333');
+    return {
+      // checkers: caps = [{d, white}], king = view index of a new king (or -1)
+      ck(board, caps, king) {
+        if (caps.length === 0) SFX.play('move');
+        else if (caps.length === 1) SFX.play('crack');
+        else caps.forEach((c, k) => SFX.play('thunder', k * 0.16, k));
+        if (king >= 0) { SFX.play('whoosh', caps.length > 1 ? caps.length * 0.16 : 0.05); SFX.play('ding', (caps.length > 1 ? caps.length * 0.16 : 0.05) + 0.6); }
+        if (!board || calm() || (!caps.length && king < 0)) return;
+        const storm = caps.length > 1, L = layer(board, storm ? 900 + caps.length * 160 + 700 : 1700);
+        if (storm) {
+          el(L, 'fx-dark', `--t:${500 + caps.length * 160}ms`);
+          caps.forEach((c, k) => { bolt(L, c.d, 60 + k * 160); shards(L, c.d, colorOf(board, c.white), 120 + k * 160); });
+          shake(board, 80);
+        } else if (caps.length === 1) shards(L, caps[0].d, colorOf(board, caps[0].white), 0);
+        if (king >= 0) {
+          const p = at(king), wait = storm ? caps.length * 160 : 0;
+          const tw = el(L, 'fx-tor', `left:${p.x}%;top:${p.y}%`, '<b></b><b></b><b></b><b></b>');
+          tw.querySelectorAll('b').forEach((b, i) => { b.style.animationDelay = (wait + i * 50) + 'ms'; });
+          el(L, 'fx-crown', `left:${p.x}%;top:${p.y}%;animation-delay:${wait + 550}ms`, '♛');
+        }
+      },
+      // chess: cap = view index or -1 (white = the taken piece was white), promo / check = view index or -1
+      cs(board, cap, white, promo, check) {
+        if (cap >= 0) SFX.play('crack'); else SFX.play('move');
+        if (promo >= 0) SFX.play('promo', 0.08);
+        if (check >= 0) SFX.play('check', 0.12);
+        if (!board || calm() || (cap < 0 && promo < 0 && check < 0)) return;
+        const L = layer(board, 1400);
+        if (cap >= 0) shards(L, cap, white ? '#f4f1ea' : '#2b2b2b', 0);
+        if (promo >= 0) { const p = at(promo); el(L, 'fx-burst', `left:${p.x}%;top:${p.y}%`); }
+        if (check >= 0) { const p = at(check); el(L, 'fx-chk', `left:${p.x}%;top:${p.y}%;animation-delay:150ms`); }
+      },
+      // end of a game: confetti for a win
+      end(board, result) {
+        SFX.play(result === 'win' ? 'win' : result === 'lose' ? 'lose' : 'draw', 0.15);
+        if (result !== 'win' || !board || calm()) return;
+        const L = layer(board, 2200), cols = ['#ffd25e', '#7b5cf0', '#ff7aa8', '#4cc38a', '#4aa8ff', '#ff9f43'];
+        for (let i = 0; i < 34; i++) el(L, 'fx-cf', `left:${(Math.random() * 100).toFixed(1)}%;background:${cols[i % cols.length]};--dx:${Math.round(Math.random() * 60 - 30)}px;--dy:${Math.round((L.clientHeight || 300) * (0.8 + Math.random() * 0.3))}px;--r:${Math.round(Math.random() * 720 - 360)}deg;animation-delay:${Math.round(Math.random() * 350)}ms`);
+      }
+    };
+  })();
+  // one end-of-game moment per game, however many updates report it
+  function fxEnd(id, plies, result, board) {
+    const key = (id || 'local') + ':' + plies + ':' + result;
+    if (S.fxEndKey === key || result === 'cancel') return;
+    S.fxEndKey = key; FX.end(board, result);
+  }
+  // checkers move: before / after boards (cell values), the move (from, caps)
+  function ckFxMove(m, before, after) {
+    const board = document.getElementById('ckb'), to = m.path ? m.path[m.path.length - 1] : m.to;
+    const caps = (m.caps || []).map(c => ({ d: ckView(c), white: before[c] > 0 }));
+    const king = Math.abs(before[m.from]) === 1 && Math.abs(after[to]) === 2 ? ckView(to) : -1;
+    FX.ck(board, caps, king);
+  }
+  // chess move: before state, after state, the move
+  function csFxMove(m, before, after) {
+    const board = document.getElementById('csb');
+    const capCell = m.cap ? (before.b[m.to] ? m.to : m.to + (before.t === 1 ? 8 : -8)) : -1;   // en passant takes the pawn behind
+    const kAt = CH.inCheck(after) ? after.b.indexOf(6 * after.t) : -1;
+    FX.cs(board, capCell >= 0 ? csView(capCell) : -1, before.t !== 1, m.promo ? csView(m.to) : -1, kAt >= 0 ? csView(kAt) : -1);
+  }
+
+  /* ---------------- Board styles ---------------- */
+  const BOARDS = ['classic', 'lav', 'marble', 'night', 'felt'];
+  const applyBoard = () => { const b = store.get('board', 'classic'); document.documentElement.dataset.board = BOARDS.includes(b) ? b : 'classic'; };
+  applyBoard();
+  const bdToolsHTML = () => `<div class="bdtools"><button type="button" data-act="bdpick">🎨 ${t('bdBtn')}</button><button type="button" data-act="sndtog" aria-pressed="${SFX.on()}">${SFX.on() ? '🔊 ' + t('sndOn') : '🔇 ' + t('sndOff')}</button></div>`;
+  function bdPicker() {
+    if (document.querySelector('.sheet-bg')) return;
+    const bg = document.createElement('div');
+    bg.className = 'sheet-bg';
+    const draw = () => {
+      const cur = store.get('board', 'classic');
+      bg.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-labelledby="bdT"><h2 id="bdT">🎨 ${t('bdTitle')}</h2>
+        <div class="bdgrid">${BOARDS.map(b => `<button type="button" class="bdopt${b === cur ? ' on' : ''}" data-bd="${b}" aria-pressed="${b === cur}"><span class="bdprev" data-b="${b}">${[0, 1, 2, 3].map(r => [0, 1, 2, 3].map(c => `<i class="${(r + c) % 2 ? 'd' : 'l'}"></i>`).join('')).join('')}<b class="w"></b><b class="b"></b></span>${t('bd_' + b)}</button>`).join('')}</div>
+        <div class="bdsnd"><span>${t('sndLabel')}</span><button type="button" data-snd class="${SFX.on() ? '' : 'off'}">${SFX.on() ? '🔊 ' + t('sndOn') : '🔇 ' + t('sndOff')}</button></div>
+        <button class="btn primary wide" data-bdclose>${t('bdDone')}</button></div>`;
+    };
+    draw();
+    document.body.appendChild(bg);
+    requestAnimationFrame(() => bg.classList.add('open'));
+    const close = () => { bg.classList.remove('open'); setTimeout(() => bg.remove(), 250); bdToolsRefresh(); };
+    bg.addEventListener('click', e => {
+      const o = e.target.closest('[data-bd]');
+      if (o) { store.set('board', o.dataset.bd); applyBoard(); SFX.play('move'); haptic('selectionChanged'); draw(); bg.querySelector('.sheet').style.transform = 'none'; return; }
+      if (e.target.closest('[data-snd]')) { SFX.set(!SFX.on()); SFX.play('ding'); draw(); bg.querySelector('.sheet').style.transform = 'none'; return; }
+      if (e.target.closest('[data-bdclose]') || e.target === bg) close();
+    });
+  }
+  function bdToolsRefresh() { document.querySelectorAll('[data-act="sndtog"]').forEach(b => { b.textContent = SFX.on() ? '🔊 ' + t('sndOn') : '🔇 ' + t('sndOff'); b.setAttribute('aria-pressed', String(SFX.on())); }); }
+
   // First visit inside Telegram: explain the reminders and ask once (again after 3 days, max twice).
   function maybeAskNotify() {
     if (!initData || S.tour || store.get('notifyOn', false) || S.screen === 'ck' || S.screen === 'cs' || S.screen === 'test' || S.screen === 'onboard' || !S.pf) return;   // never over a game, a test or the first-open form
@@ -2855,6 +3053,8 @@
       case 'tnstart': tnControl('start'); break;
       case 'tnretry': tnControl('retry'); break;
       case 'tnmore': tnControl('more'); break;
+      case 'bdpick': bdPicker(); break;
+      case 'sndtog': SFX.set(!SFX.on()); bdToolsRefresh(); SFX.play('ding'); break;
       case 'tnend': tnControl('end'); break;
       case 'tnnew': tnNew(b.dataset.g === 'cs' ? 'cs' : 'ck'); break;
       case 'tnjoin': tnJoin(b.dataset.id); break;
