@@ -2794,10 +2794,21 @@
   const FX = (() => {
     const calm = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } };
     const at = d => ({ x: ((d & 7) + 0.5) * 12.5, y: ((d >> 3) + 0.5) * 12.5 });
+    // The layer follows the board on every frame: after a move the page is redrawn (and scrolled back to the
+    // top), so the board moves on screen while the effect plays. The board is found again by its id each frame.
     function layer(board, ms) {
-      const r = board.getBoundingClientRect(), L = document.createElement('div');
-      L.className = 'fxl'; Object.assign(L.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
-      document.body.appendChild(L); setTimeout(() => L.remove(), ms || 1700); return L;
+      const id = board.id, L = document.createElement('div');
+      L.className = 'fxl';
+      const place = () => {
+        const bd = document.getElementById(id) || board, r = bd.getBoundingClientRect();
+        Object.assign(L.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
+      };
+      place(); document.body.appendChild(L);
+      let alive = true;
+      const loop = () => { if (!alive) return; place(); requestAnimationFrame(loop); };
+      requestAnimationFrame(loop);
+      setTimeout(() => { alive = false; L.remove(); }, ms || 1700);
+      return L;
     }
     const el = (L, cls, css, html) => { const e = document.createElement('i'); e.className = cls; e.style.cssText = css; if (html) e.innerHTML = html; L.appendChild(e); return e; };
     function shards(L, d, color, delay = 0) {
@@ -2818,7 +2829,7 @@
       pl.setAttribute('points', pts.map(q => q[0].toFixed(1) + ',' + q[1].toFixed(1)).join(' '));
       svg.appendChild(pl); svg.style.animationDelay = delay + 'ms'; L.appendChild(svg);
     }
-    function shake(board, delay) { setTimeout(() => { board.classList.remove('fx-shake'); void board.offsetWidth; board.classList.add('fx-shake'); setTimeout(() => board.classList.remove('fx-shake'), 420); }, delay); }
+    function shake(board, delay) { const id = board.id; setTimeout(() => { const bd = document.getElementById(id); if (!bd) return; bd.classList.remove('fx-shake'); void bd.offsetWidth; bd.classList.add('fx-shake'); setTimeout(() => bd.classList.remove('fx-shake'), 420); }, delay); }
     const colorOf = (board, white) => getComputedStyle(board).getPropertyValue(white ? '--pw2' : '--pb2').trim() || (white ? '#eee' : '#333');
     return {
       // checkers: caps = [{d, white}], king = view index of a new king (or -1)
