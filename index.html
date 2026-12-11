@@ -791,6 +791,29 @@ button.wcard:active{transform:scale(.98)}
 .xome .xm{width:15px;height:15px;vertical-align:-3px}.xome .xm path,.xome .xm circle{stroke-width:17}
 .ckb.wmini.xob{gap:3px;padding:3px;border-radius:8px}.wmini .xoc{border-radius:4px;padding:12%}
 .gcard.g-xo{--g1:#9fe3c9;--g2:#ffd59e;--d:#2fae7f}
+/* Daily challenge: home card, streak, board */
+.dcard{display:flex;align-items:center;gap:12px;width:100%;text-align:left;border:0;border-radius:20px;padding:14px 14px 14px 14px;margin:0 0 14px;color:#3a2200;
+  background:linear-gradient(135deg,#ffd36b,#ff9f43);box-shadow:0 6px 18px rgba(255,140,40,.28);transition:transform .12s}
+.dcard:active{transform:scale(.985)}
+.dcard .dic{flex:none;width:48px;height:48px;border-radius:15px;background:#fff;display:grid;place-items:center;font-size:26px}
+.dcard .tx{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.dcard .ct{font-weight:800;font-size:17px}
+.dcard .cm{font-size:13px;font-weight:600;opacity:.82}
+.dcard .dfire{flex:none;font-weight:800;font-size:15px;background:rgba(255,255,255,.7);border-radius:999px;padding:4px 10px}
+.dcard .dgo{flex:none;display:grid;place-items:center;width:22px;opacity:.7}
+.dcard .dgo svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.dcard.done{background:linear-gradient(135deg,#bff0d6,#6fd3a2);color:#06321d;box-shadow:0 6px 18px rgba(40,170,110,.22)}
+.dstreak{display:flex;align-items:center;gap:12px;padding:14px 16px;border-radius:18px;margin:4px 0 14px;background:linear-gradient(135deg,#fff1d6,#ffe0b8);color:#4a2a00}
+.dstreak.zero{background:var(--card2);color:var(--ink)}
+.dstreak .dflame{font-size:34px;line-height:1}
+.dstreak.zero .dflame{filter:grayscale(1);opacity:.5}
+.dstreak .dsn{display:flex;flex-direction:column;flex:1;min-width:0}
+.dstreak .dsn b{font-size:30px;line-height:1;font-weight:800}
+.dstreak .dsn span{font-size:13px;font-weight:600;opacity:.8}
+.dstreak .dbest{font-size:12px;font-weight:700;opacity:.7;text-align:right}
+.dboard .lname{display:flex;align-items:center;gap:6px}
+.dboard .dav{width:22px;height:22px;border-radius:50%;flex:none;object-fit:cover;background:var(--card2)}
+.dnext{text-align:center;margin:10px 0 0}
 </style>
 </head>
 <body>
@@ -799,10 +822,10 @@ button.wcard:active{transform:scale(.98)}
 </defs></svg>
 <main id="app"></main>
 <script src="gen.js?v=16"></script>
-<script src="i18n.js?v=36"></script>
+<script src="i18n.js?v=37"></script>
 <script src="ck.js?v=1"></script>
 <script src="ch.js?v=1"></script>
 <script src="xo.js?v=1"></script>
-<script src="app.js?v=40"></script>
+<script src="app.js?v=41"></script>
 </body>
 </html>

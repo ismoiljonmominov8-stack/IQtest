@@ -342,6 +342,7 @@
       <header class="top home"><span class="brand"><span class="brand-pet" aria-hidden="true"></span><b>Genius Games</b></span><div class="hctl">${langSwitch()}${themeBtn()}</div></header>
       <h1 class="big">${t('title')}</h1>
       <p class="lead">${t('lead')}</p>
+      ${dailyCardHTML()}
       <button class="hero2" data-act="intro" data-m="full">
         <span class="hic">${ICON.full}</span>
         <span class="tx"><span class="ct">${t('full')}</span><span class="cm">${t('fullMeta')}</span></span>
@@ -499,6 +500,7 @@
 
   function renderTest() {
     const it = S.items[S.idx], n = S.items.length, practice = S.mode === 'practice';
+    dailySave();
     const chosen = S.answers[S.idx];
     const showFeedback = practice && chosen !== null;
     const head = practice
@@ -2757,7 +2759,7 @@
   function render() {
     if (S.tour && S.tour.screen !== S.screen) tourClose(false);
     if (tg && tg.BackButton) { if (S.screen === 'menu' || S.screen === 'onboard') tg.BackButton.hide(); else tg.BackButton.show(); }
-    ({ onboard: renderOnboard, profile: renderProfile, menu: renderMenu, intro: renderIntro, test: renderTest, result: renderResult, review: renderReview, about: renderAbout, board: renderBoard, ck: renderCk, drill: renderDrill, cs: renderCs, xo: renderXo, games: renderGames, tn: renderTn, watch: renderWatch })[S.screen]();
+    ({ onboard: renderOnboard, profile: renderProfile, menu: renderMenu, daily: renderDaily, intro: renderIntro, test: renderTest, result: renderResult, review: renderReview, about: renderAbout, board: renderBoard, ck: renderCk, drill: renderDrill, cs: renderCs, xo: renderXo, games: renderGames, tn: renderTn, watch: renderWatch })[S.screen]();
     bottomNav();
     chatRender();
     window.scrollTo(0, 0);
@@ -2783,6 +2785,134 @@
     } catch (e) { return ''; }
   }
   const limitMsg = quiz => t(quiz ? 'limitBaseQuiz' : 'limitBase') + ' ' + (S.limitT ? t('limitAt', { t: S.limitT }) : t('limitLater'));
+
+  /* ---------------- Daily challenge ---------------- */
+  // The same 10 questions for everyone today (Tashkent day), one try, a streak of days in a row, today's board.
+  // Questions, time and score all come from the server; the phone only keeps the answers so a reopened app resumes.
+  const DKEY = 'dailyAns';
+  function dailySave() { if (S.mode === 'daily' && S.dayKey) store.set(DKEY, { day: S.dayKey, a: S.answers }); }
+  async function dailyLoad() {
+    if (!initData || S.dailyBusy) return;
+    S.dailyBusy = true;
+    try { S.daily = await api('daily_state', { lang: S.lang }); S.dailyErr = false; } catch (e) { S.dailyErr = true; }
+    S.dailyBusy = false;
+    if (S.screen === 'daily') render();
+    else if (S.screen === 'menu') { const c = document.getElementById('dcard'); if (c) c.outerHTML = dailyCardHTML(); }
+  }
+  // Time to the next set of questions (midnight in Tashkent, UTC+5).
+  function dailyNextIn() {
+    const n = Date.now() + 5 * 3600000, left = 86400000 - (n % 86400000);
+    const h = Math.floor(left / 3600000), m = Math.floor(left % 3600000 / 60000);
+    return h ? t('dInH', { h, m }) : t('dInM', { m: Math.max(1, m) });
+  }
+  function dailyCardHTML() {
+    const D = S.daily, me = D && D.me, done = !!(me && me.finished);
+    let meta = t('dMeta');
+    if (!initData) meta = t('dMeta');
+    else if (done) meta = t('dDoneShort', { r: me.raw, k: D.rank || '–', n: D.total });
+    else if (me) meta = t('dGoing');
+    else if (D && D.streak) meta = t('dKeep');
+    const fire = D && D.streak ? `<span class="dfire">🔥 ${D.streak}</span>` : '';
+    return `<button class="dcard${done ? ' done' : ''}" id="dcard" data-act="daily"><span class="dic" aria-hidden="true">📅</span><span class="tx"><span class="ct">${t('daily')}</span><span class="cm">${meta}</span></span>${fire}<span class="dgo">${ICON.go}</span></button>`;
+  }
+  function dailyBoardHTML(D) {
+    if (!D.top.length) return `<div class="loading">${t('dEmpty')}</div>`;
+    const head = `<li class="lrow lhead"><span>${t('colPlace')}</span><span>${t('colName')}</span><span>${t('colScore')}</span><span>${t('colTime')}</span></li>`;
+    const rows = D.top.map(r => `<li class="lrow${r.me ? ' me' : ''}"><span class="place${r.rank <= 3 ? ' m' + r.rank : ''}">${r.rank}</span><span class="lname"><img class="dav" src="${avSrc(r.avatar)}" alt="">${esc(r.name || '—')}${r.me ? ' · ' + t('you') : ''}</span><span class="liq">${r.raw}/10</span><span class="ltime">${fmtTime(r.dur * 1000)}</span></li>`).join('');
+    const meIn = D.top.some(r => r.me);
+    const meRow = D.rank && !meIn && D.me ? `<li class="lgap">⋯</li><li class="lrow me"><span class="place">${D.rank}</span><span class="lname">${t('you')}</span><span class="liq">${D.me.raw}/10</span><span class="ltime">${fmtTime(D.me.dur * 1000)}</span></li>` : '';
+    return `<ol class="ltable dboard">${head}${rows}${meRow}</ol>`;
+  }
+  function renderDaily() {
+    const D = S.daily;
+    const back = `<div class="actions"><button class="btn" data-act="menu">${t('menu')}</button></div>`;
+    if (!initData) { app.innerHTML = `${top(t('daily'))}<div class="loading">${t('dNeedTg')}</div>${back}`; return; }
+    if (S.dailySending) { app.innerHTML = `${top(t('daily'))}<div class="loading">${t('calculating')}</div>`; return; }
+    if (S.dailyFail) {
+      app.innerHTML = `${top(t('daily'))}<div class="loading">${t('serverErr')}</div>
+        <div class="actions"><button class="btn primary" data-act="dretry">${t('retry')}</button></div>`;
+      return;
+    }
+    if (!D) {
+      app.innerHTML = `${top(t('daily'))}<div class="loading">${S.dailyErr ? t('serverErr') : '…'}</div>` +
+        (S.dailyErr ? `<div class="actions"><button class="btn primary" data-act="daily">${t('retry')}</button><button class="btn" data-act="menu">${t('menu')}</button></div>` : '');
+      return;
+    }
+    const me = D.me, done = !!(me && me.finished);
+    const L = S.dailyLast && S.dailyLast.day === D.day ? S.dailyLast : null;
+    const streak = `<div class="dstreak${D.streak ? '' : ' zero'}"><span class="dflame" aria-hidden="true">🔥</span><span class="dsn"><b>${D.streak}</b><span>${t('dStreak')}</span></span><span class="dbest">${t('dBest', { b: D.best })}</span></div>`;
+    let main;
+    if (done) {
+      const late = L && !L.inTime;
+      main = `<div class="score-big geo" id="dscore"><span class="lbl2">${t('dYour')}</span><span class="iq">${me.raw}<small>/10</small></span><span class="cls">${D.rank ? t('dRank', { r: D.rank, n: D.total }) : ''}</span></div>
+        ${late ? `<p class="note">${t('dLate')}</p>` : ''}
+        <div class="actions">
+          <button class="btn primary share-big" data-act="dshare" ${S.sharing ? 'disabled' : ''}><span class="sb-ic" aria-hidden="true">🤝</span><span>${S.sharing ? t('sharing') : t('dShare')}</span></button>
+          ${L ? `<button class="btn tint-purple" data-act="review">${t('review')}</button>` : ''}
+        </div>
+        <p class="muted small dnext">${t('dNext', { t: dailyNextIn() })}</p>`;
+    } else {
+      main = `<ol class="rules"><li>${t('dRule1')}</li><li>${t('dRule2')}</li><li>${t('dRule3')}</li></ol>
+        <button class="btn primary wide" data-act="dstart" ${S.dailyStarting ? 'disabled' : ''}>${me ? t('dResume') : t('dStart')}</button>
+        ${D.streak && !me ? `<p class="note">${t('dKeepLong', { s: D.streak })}</p>` : ''}`;
+    }
+    app.innerHTML = `${top(t('daily'))}${streak}${main}
+      <h2 class="sec">${t('dToday')} <span class="muted small">· ${t('participants', { n: D.total })}</span></h2>
+      ${dailyBoardHTML(D)}${back}`;
+    if (done && L && L.fx) { L.fx = false; const box = document.getElementById('dscore'); if (box && me.raw >= 7) FX.end(box, 'win'); }
+  }
+  function dailyOpen() { go('daily'); dailyLoad(); }
+  async function dailyStart() {
+    if (S.dailyStarting) return;
+    S.dailyStarting = true; render();
+    let r;
+    try { r = await api('daily_start', { lang: S.lang }); }
+    catch (e) { S.dailyStarting = false; toast(t('serverErr')); render(); return; }
+    S.dailyStarting = false;
+    if (r.done) { S.daily = r; render(); return; }
+    S.mode = 'daily'; S.dayKey = r.day; S.items = r.items; S.dailyLast = null;
+    r.items.forEach(it => { const src = it.data && (it.data.flag || it.data.map); if (src) { const im = new Image(); im.src = src; } });
+    const saved = store.get(DKEY, null);
+    S.answers = saved && saved.day === r.day && Array.isArray(saved.a) && saved.a.length === r.items.length ? saved.a.slice() : r.items.map(() => null);
+    S.ranked = true; S.attempt = null; S.revealed = false;
+    const first = S.answers.indexOf(null);
+    S.idx = first < 0 ? S.items.length - 1 : first;
+    S.start = Date.now() - (r.seconds - r.left) * 1000; S.deadline = Date.now() + r.left * 1000;
+    if (r.left <= 0) { S.screen = 'test'; finish(); return; }   // time ran out while away: send what was answered
+    clearInterval(S.timer); S.timer = setInterval(tickTimer, 1000);
+    if (tg && tg.enableClosingConfirmation) tg.enableClosingConfirmation();
+    go('test');
+  }
+  async function dailySubmit() {
+    S.dailySending = true; S.dailyFail = false; go('daily');
+    try {
+      const r = await api('daily_finish', { day: S.dayKey, answers: S.answers, lang: S.lang });
+      r.keys.forEach((k, i) => { S.items[i].answer = k.answer; S.items[i].explain = k.explain; });
+      S.dailyLast = { day: S.dayKey, raw: r.raw, inTime: r.inTime, fx: true };
+      S.daily = r; store.set(DKEY, null);
+      haptic('notificationOccurred', 'success');
+    } catch (e) {
+      if (e.code === 'attempt') { store.set(DKEY, null); S.daily = null; S.dailySending = false; dailyLoad(); return; }
+      S.dailyFail = true;
+    }
+    S.dailySending = false;
+    if (S.screen === 'daily') render();
+  }
+  async function dailyShare() {
+    const D = S.daily, me = D && D.me;
+    if (!me) return;
+    if (tg && tg.shareMessage && tg.isVersionAtLeast && tg.isVersionAtLeast('8.0')) {
+      S.sharing = true; render();
+      try { const r = await api('daily_share', { lang: S.lang }); S.sharing = false; render(); tg.shareMessage(r.id); return; }
+      catch (e) { S.sharing = false; render(); }
+    }
+    const link = CONFIG.APP_LINK.replace(/\?.*$/, '') + '?startapp=go_daily';
+    const text = t('dShareText', { r: me.raw });
+    const url = 'https://t.me/share/url?url=' + encodeURIComponent(link) + '&text=' + encodeURIComponent(text);
+    if (tg && tg.openTelegramLink) tg.openTelegramLink(url);
+    else if (navigator.share) navigator.share({ text, url: link }).catch(() => { });
+    else window.open(url, '_blank');
+  }
 
   async function startTest() {
     app.innerHTML = `<div class="loading">${t('loadingTest')}</div>`;
@@ -2835,6 +2965,7 @@
     if (S.screen !== 'test') return;
     stopTimers();
     if (tg && tg.disableClosingConfirmation) tg.disableClosingConfirmation();
+    if (S.mode === 'daily') { dailySubmit(); return; }
     const duration = Math.round((Date.now() - S.start) / 1000);
     S.result = { total: S.items.length, duration, score: null };
     if (S.mode === 'practice') {
@@ -3156,7 +3287,8 @@
   function goBack() {
     if (S.screen === 'onboard') return;   // the first-open form has to be finished
     if (S.screen === 'test' && S.mode !== 'practice') {
-      confirmBox(t('exitQ'), ok => { if (ok) { stopTimers(); if (tg && tg.disableClosingConfirmation) tg.disableClosingConfirmation(); go('menu'); } });
+      const daily = S.mode === 'daily';
+      confirmBox(t(daily ? 'dExitQ' : 'exitQ'), ok => { if (ok) { stopTimers(); if (tg && tg.disableClosingConfirmation) tg.disableClosingConfirmation(); if (daily) dailyOpen(); else go('menu'); } });
     } else if (S.screen === 'watch') { tnShowRoom(); }
     else if (S.screen === 'tn' && S.tn) { const k = tnK(S.tn.game); S[k + 'Tab'] = 'tn'; S[k] = null; go(k); }
     else { stopTimers(); go('menu'); }
@@ -3292,6 +3424,10 @@
       case 'tncopy': tnCopy(); break;
       case 'tnagain': { const k = S.tn ? tnK(S.tn.game) : 'ck'; tnClear(); S[k + 'Tab'] = 'tn'; S[k] = null; S[k + 'Lobby'] = null; go(k); break; }
       case 'share': share(); break;
+      case 'daily': dailyOpen(); break;
+      case 'dstart': dailyStart(); break;
+      case 'dretry': dailySubmit(); break;
+      case 'dshare': dailyShare(); break;
       case 'notify': setNotify(b.dataset.on === '1'); break;
       case 'pick': {
         const i = +b.dataset.i;
@@ -3368,6 +3504,7 @@
     else if (g === 'ck') { S.ckTab = 'bot'; go('ck'); }
     else if (g === 'cs') { S.csTab = 'bot'; go('cs'); }
     else if (g === 'games') go('games');
+    else if (g === 'daily') dailyOpen();
     else if (g === 'profile') go(initData ? 'profile' : 'menu');
     else if (g === 'geo') { const h = document.getElementById('sec-geo'); if (h) h.scrollIntoView({ block: 'start' }); }
     else return false;
@@ -3376,6 +3513,7 @@
   render();
   if (initData) {
     // Inside Telegram: the profile decides whether the first-open form comes first.
+    dailyLoad();
     pfLoad().then(() => {
       if (S.pfState === 'ok' && !S.pf) { S.ob = null; go('onboard'); }
       else routeStart();
