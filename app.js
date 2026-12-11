@@ -288,6 +288,7 @@
     ck: '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/><circle cx="6" cy="6" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="18" cy="18" r="1.6"/></svg>',
     geo: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.6 4 5.6 4 9s-1.4 6.4-4 9c-2.6-2.6-4-5.6-4-9s1.4-6.4 4-9z"/></svg>',
     go: '<svg viewBox="0 0 24 24" class="chev"><path d="m9 6 6 6-6 6"/></svg>',
+    xo: '<svg viewBox="0 0 24 24"><path d="M4 4l6 6M10 4l-6 6"/><circle cx="17" cy="17" r="3.5"/><path d="M12 3v18M3 12h18" opacity=".45"/></svg>',
     cs: '<svg viewBox="0 0 24 24"><path d="M6.5 21h11"/><path d="M8 21v-1.5c0-2.6 1.6-4.4 3.6-5.6l-1.1-1.4-3.3 1.2-1.2-2.3 4.3-4.6.3-2.3 1.7 1.4c3.4.2 5.7 2.8 5.7 7.1V21"/><circle cx="12.6" cy="8.6" r=".8"/></svg>',
     games: '<svg viewBox="0 0 24 24"><rect x="2.5" y="7" width="19" height="11" rx="5.5"/><path d="M7 10.5v4M5 12.5h4"/><circle cx="15.5" cy="11.5" r="1"/><circle cx="18" cy="13.8" r="1"/></svg>',
     home: '<svg viewBox="0 0 24 24"><path d="M3.5 11 12 4l8.5 7"/><path d="M6 9.5V20h4.5v-5.5h3V20H18V9.5"/></svg>',
@@ -324,7 +325,7 @@
 
   // A game as a card with two clear doors: practice against the bot, or a tournament with people.
   function gameCardHTML(k) {
-    const G = S[k], botOn = !!(G && !G.over && !G.online);
+    const G = k === 'xo' ? S.xoLocal : S[k], botOn = !!(G && !G.over && !G.online);
     return `<div class="gcard g-${k}">
       <div class="gc-head"><span class="gc-ic" aria-hidden="true">${ICON[k]}</span><span class="gc-tx"><b>${t(k)}</b><span>${t(k + 'Sub')}</span></span></div>
       <div class="gc-btns">
@@ -359,7 +360,7 @@
         ${pill('c-map', 'intro', 'data-m="map"', 'map', t('map'), t('mapShort'))}
       </div>
       <h2 class="sec">🎮 ${t('games')}</h2>
-      <div class="glist">${gameCardHTML('ck')}${gameCardHTML('cs')}</div>
+      <div class="glist">${gameCardHTML('ck')}${gameCardHTML('cs')}${gameCardHTML('xo')}</div>
       <h2 class="sec">🎯 ${t('practice')}</h2>
       <div class="plist">
         ${pill('c-drill', 'drill', '', 'drill', t('practice'), t('practiceMeta'))}
@@ -784,6 +785,201 @@
     if (G.tourney && G.over) tnReturnSoon('ck', G);
     if (G.online) { if (!G.over) { ckPoll(); ckTickStart(); } }
     else if (!G.over && G.turn !== G.me && !G.busy) ckBot();
+  }
+  /* ---------------- XO (tic-tac-toe) ----------------
+     Against the bot on the phone (easy / medium / unbeatable, score kept for the session), or in tournaments:
+     best of 3 rounds, checked on the server (xo.js is shared), 15 s per move. */
+  const XOL = ['easy', 'medium', 'hard'];
+  const xoMark = v => v === 1 ? '<svg viewBox="0 0 100 100" class="xm x" aria-hidden="true"><path d="M26 26 74 74M74 26 26 74"/></svg>'
+    : v === -1 ? '<svg viewBox="0 0 100 100" class="xm o" aria-hidden="true"><circle cx="50" cy="50" r="26"/></svg>' : '';
+  // cells; `act` = clickable, `mini` = small watch board
+  function xoCellsHTML(b, act, mini, fresh) {
+    const ln = new Set(XO.line(b) || []);
+    return b.map((v, i) => {
+      const lbl = v === 1 ? '✕' : v === -1 ? '○' : t('xoEmpty');
+      const cls = `xoc${ln.has(i) ? ' win' : ''}${fresh === i ? ' new' : ''}`;
+      return mini ? `<div class="${cls}">${xoMark(v)}</div>`
+        : `<button type="button" class="${cls}" data-act="xocell" data-i="${i}"${act && !v ? '' : ' disabled'} aria-label="${i + 1}: ${lbl}">${xoMark(v)}</button>`;
+    }).join('');
+  }
+  function xoSound(r, mine) {   // after a move: place sound, then the end of a round
+    if (!r || !r.roundOver) { SFX.play('move'); return; }
+    SFX.play('move');
+    SFX.play(r.roundWinner === 0 ? 'draw' : mine ? 'ding' : 'check', 0.15);
+  }
+  // ---- against the bot ----
+  function xoLocalStart(again) {
+    const L = S.xoLocal, level = S.xoLevel || store.get('xoLevel') || 'medium';
+    const first = again && L ? -L.first : 1;    // who opens swaps every game
+    S.xoLocal = { level, b: XO.empty(), turn: first, first, me: 1, over: null, sc: L && again ? L.sc : { me: 0, bot: 0, draw: 0 }, fresh: null };
+    renderXo();
+    if (first !== 1) xoLocalBot();
+  }
+  function xoLocalEnd(L) {
+    const w = XO.winner(L.b);
+    if (w === null) return false;
+    L.over = w === 0 ? 'draw' : w === L.me ? 'win' : 'lose';
+    L.sc[L.over === 'win' ? 'me' : L.over === 'lose' ? 'bot' : 'draw']++;
+    haptic('notificationOccurred', L.over === 'win' ? 'success' : 'warning');
+    setTimeout(() => FX.end(document.getElementById('xob'), L.over), 120);
+    return true;
+  }
+  function xoLocalTap(i) {
+    const L = S.xoLocal; if (!L || L.over || L.turn !== L.me || L.b[i]) return;
+    L.b = L.b.slice(); L.b[i] = L.me; L.fresh = i; L.turn = -L.me; haptic('impactOccurred', 'light'); SFX.play('move');
+    if (!xoLocalEnd(L)) xoLocalBot();
+    renderXo();
+  }
+  function xoLocalBot() {
+    const L = S.xoLocal; if (!L || L.over) return;
+    setTimeout(() => {
+      if (S.xoLocal !== L || L.over || L.turn === L.me) return;
+      const i = XO.bestMove(L.b, -L.me, L.level);
+      if (i === null) return;
+      L.b = L.b.slice(); L.b[i] = -L.me; L.fresh = i; L.turn = L.me; SFX.play('move');
+      xoLocalEnd(L);
+      if (S.screen === 'xo') renderXo();
+    }, 450 + Math.random() * 350);
+  }
+  // ---- tournament match ----
+  function xoFromServer(v) {
+    return { online: true, id: v.id, me: v.me, opp: v.opp, s: v.board, turn: v.turn, status: v.status, version: v.version, plies: v.plies,
+      left: v.left, leftAt: Date.now(), tourney: v.tourney, bot: !!v.bot, last: v.last, reason: v.reason,
+      over: v.status === 'over' ? (v.result === v.me ? 'win' : 'lose') : null, showLast: 0 };
+  }
+  async function xoOpen(id) {
+    try {
+      const r = await ckApi('xo_state', { id, v: -1 });
+      if (!r.game) { toast(t('ckErrNet')); go('games'); return; }
+      S.xo = xoFromServer(r.game); S.xoLocal = null; S.screen = 'xo'; render();
+    } catch (e) { toast(t('ckErrNet')); go('games'); }
+  }
+  // a finished round stays on screen for a moment (with its line) before the empty board of the next one
+  const ROUND_SHOW_MS = 1400;
+  function xoApply(G, v) {
+    const theirs = v.last && v.last.by !== G.me && v.version !== G.version;
+    if (theirs) { haptic('impactOccurred', 'light'); xoSound(v.last, false); }
+    if (v.last && v.last.roundOver && v.version !== G.version) { G.showLast = Date.now() + ROUND_SHOW_MS; setTimeout(() => { if (S.screen === 'xo' && S.xo === G) renderXo(); }, ROUND_SHOW_MS + 30); }
+    Object.assign(G, { s: v.board, turn: v.turn, status: v.status, version: v.version, plies: v.plies, left: v.left, leftAt: Date.now() + (v.last && v.last.roundOver && v.status === 'active' ? ROUND_SHOW_MS : 0), last: v.last, reason: v.reason, opp: v.opp || G.opp });
+    if (v.status === 'over' && !G.over) {
+      G.over = v.result === G.me ? 'win' : 'lose';
+      haptic('notificationOccurred', G.over === 'win' ? 'success' : 'warning');
+      setTimeout(() => fxEnd(G.id, v.plies, G.over, document.getElementById('xob')), G.showLast > Date.now() ? ROUND_SHOW_MS : 100);
+    }
+    if (S.screen === 'xo' && S.xo === G) renderXo();
+  }
+  async function xoPoll() {
+    const G = S.xo; if (!G || G.over || G.polling) return;
+    G.polling = true; let fails = 0;
+    while (S.xo === G && !G.over) {
+      try {
+        const r = await ckApi('xo_state', { id: G.id, v: G.version }, WAIT_MS);
+        if (S.xo !== G) break;
+        fails = 0;
+        if (r.error) break;
+        if (r.game && (r.game.version !== G.version || r.game.status === 'over')) xoApply(G, r.game);
+      } catch (e) {
+        if (S.xo !== G) break;
+        if (++fails > 2) toast(t('ckErrNet'));
+        await new Promise(x => setTimeout(x, Math.min(8000, 2000 * fails)));
+      }
+    }
+    G.polling = false;
+  }
+  async function xoSend(cell) {
+    const G = S.xo;
+    if (!G || G.over || G.busy || G.turn !== G.me || G.showLast > Date.now() || !G.s || G.s.b[cell]) return;
+    const r0 = XO.play(G.s, cell, G.me, 1);   // shown at once; the server has the final word
+    if (!r0) return;
+    G.busy = true; const was = { s: G.s, turn: G.turn };
+    G.s = r0.s; G.turn = r0.s.t; G.fresh = cell; haptic('impactOccurred', 'light'); xoSound(r0, true);
+    // the next turn's clock: full 15 s (after the round pause when a round just ended)
+    G.left = 15; G.leftAt = Date.now() + (r0.roundOver ? ROUND_SHOW_MS : 0);
+    if (r0.roundOver) G.showLast = Date.now() + ROUND_SHOW_MS;
+    renderXo();
+    try {
+      const r = await ckApi('xo_move', { id: G.id, v: G.version, from: cell, path: [cell] });
+      if (r.game) { const keep = G.showLast; G.version = -1; xoApply(G, r.game); if (keep > Date.now()) G.showLast = keep; }
+      else { G.s = was.s; G.turn = was.turn; G.showLast = 0; }
+      if (r.error && r.error !== 'stale') toast(t('ckErrNet'));
+    } catch (e) { G.s = was.s; G.turn = was.turn; G.showLast = 0; toast(t('ckErrNet')); }
+    finally { G.busy = false; if (S.screen === 'xo' && S.xo === G) renderXo(); }
+  }
+  function xoResign() {
+    const G = S.xo; if (!G || G.over) return;
+    confirmBox(t('ckResignQ'), async ok => {
+      if (!ok) return;
+      try { const r = await ckApi('xo_resign', { id: G.id }); if (r.game) { G.version = -1; xoApply(G, r.game); } } catch (e) { toast(t('ckErrNet')); }
+    });
+  }
+  const xoLeft = G => Math.max(0, Math.min(15, Math.round((G.left || 0) - Math.max(0, Date.now() - G.leftAt) / 1000)));
+  function xoTickStart() {
+    if (S.xoTick) return;
+    S.xoTick = setInterval(() => {
+      const G = S.xo, el = document.getElementById('xoclock');
+      if (!G || G.over || S.screen !== 'xo') { clearInterval(S.xoTick); S.xoTick = null; return; }
+      const sec = xoLeft(G);
+      if (el) { el.textContent = '⏱ 0:' + String(sec).padStart(2, '0'); el.classList.toggle('low', G.turn === G.me && sec <= 5); }
+      if (G.turn === G.me && sec > 0 && sec <= 5 && G.tk !== sec) { G.tk = sec; SFX.play('tick'); }
+    }, 1000);
+  }
+  function xoLobbyStart() {
+    if (S.xoLobbyTimer) return;
+    const tick = async () => {
+      if (S.screen !== 'xo' || S.xo || S.xoLocal || S.xoTab !== 'tn') { clearInterval(S.xoLobbyTimer); S.xoLobbyTimer = null; return; }
+      try { S.xoLobby = await ckApi('tn_lobby', { game: 'xo' }); } catch (e) { if (!S.xoLobby) S.xoLobby = { tourneys: [], tmine: null }; }
+      const el = document.getElementById('xolobby');
+      if (el && S.screen === 'xo' && !S.xo && !S.xoLocal) el.innerHTML = tnTabHTML('xo');
+    };
+    tick(); S.xoLobbyTimer = setInterval(tick, 4000);
+  }
+  function renderXo() {
+    const G = S.xo, L = S.xoLocal;
+    if (G) {   // tournament match
+      const showing = G.showLast > Date.now() && G.s.last;
+      const b = showing ? G.s.last : G.s.b, myTurn = !G.over && !showing && G.turn === G.me;
+      const sc = G.s.sc || [0, 0], mine = G.me === 1 ? sc[0] : sc[1], theirs = G.me === 1 ? sc[1] : sc[0];
+      const lastRound = G.s.rounds && G.s.rounds.length ? G.s.rounds[G.s.rounds.length - 1] : null;
+      const status = G.over ? t(G.over === 'win' ? 'ckWin' : 'ckLoseP')
+        : showing ? t(lastRound === 0 ? 'xoRoundDraw' : lastRound === G.me ? 'xoRoundWin' : 'xoRoundLose')
+        : t(myTurn ? 'ckYour' : 'ckOppTurn');
+      const endSub = G.over ? t('xoEnd_' + (G.reason || 'rounds') + (G.over === 'win' ? 'W' : 'L'), { n: esc((G.opp && G.opp.name) || '—'), a: mine, b: theirs }) : '';
+      const round = Math.min(G.s.round || 1, 4);
+      app.innerHTML = `${top(t('xo'))}
+        <div class="ckbar on"><span class="ckchip ckopp">🏆 ${esc((G.opp && G.opp.name) || '—')}</span><span class="ckchip xome">${t('xoYou')} ${xoMark(G.me)}</span><span class="ckst ${myTurn ? 'me' : ''}">${status}</span>
+          ${!G.over ? `<span class="ckchip ckclock${myTurn ? ' me' : ''}" id="xoclock">⏱ 0:${String(xoLeft(G)).padStart(2, '0')}</span>` : ''}</div>
+        <div class="xoscore" aria-live="polite"><span>${t(round >= 4 ? 'xoSudden' : 'xoRound', { r: round })}</span><b>${t('you')} ${mine} : ${theirs}</b></div>
+        <div class="ckwrap"><div class="ckb xob" id="xob">${xoCellsHTML(b, myTurn, false, showing ? null : G.fresh)}</div></div>
+        ${bdToolsHTML()}
+        ${G.over ? `<div class="ckend ${G.over}"><div class="pet-big" aria-hidden="true"><div class="${G.over === 'win' ? 'pet-walkbig' : 'pet-read'}"></div></div><b>${status}</b><span>${endSub}</span></div>` : ''}
+        <div class="ckact">${tnGameButtons(G, 'xoresign')}</div>${G.over ? `<p class="muted small tnback">${t('tnAutoBack')}</p>` : ''}<div id="wothers">${tnOthersHTML(!!G.over)}</div>`;
+      G.fresh = null;
+      watchEnsure(tnLiveOthers().map(x => x.id));
+      if (G.over) tnReturnSoon('xo', G); else { xoPoll(); xoTickStart(); }
+      return;
+    }
+    if (L) {   // against the bot
+      const myTurn = !L.over && L.turn === L.me;
+      const status = L.over ? t(L.over === 'win' ? 'xoWin' : L.over === 'lose' ? 'xoLose' : 'xoDraw') : t(myTurn ? 'ckYour' : 'ckThinking');
+      app.innerHTML = `${top(t('xo'))}
+        <div class="ckbar"><span class="ckchip">🤖 ${t('xo_' + L.level)}</span><span class="ckchip xome">${t('xoYou')} ${xoMark(L.me)}</span><span class="ckst ${myTurn ? 'me' : ''}">${status}</span></div>
+        <div class="xoscore"><span>${t('xoScoreT')}</span><b>${t('you')} ${L.sc.me} : ${L.sc.bot} 🤖 · ${t('xoDraws', { n: L.sc.draw })}</b></div>
+        <div class="ckwrap"><div class="ckb xob" id="xob">${xoCellsHTML(L.b, myTurn, false, L.fresh)}</div></div>
+        ${bdToolsHTML()}
+        <div class="ckact">${L.over ? `<button class="btn primary" data-act="xoagain">${t('xoAgain')}</button>` : ''}<button class="btn ghost" data-act="xolevels">${t('ckChange')}</button></div>`;
+      L.fresh = null;
+      return;
+    }
+    const lv = S.xoLevel || store.get('xoLevel') || 'medium', tab = S.xoTab === 'tn' ? 'tn' : 'bot';
+    let body;
+    if (tab === 'bot') body = `<h2 class="sec">${t('ckLevel')}</h2>
+      <div class="cklv">${XOL.map(l => `<button class="cklv-b${l === lv ? ' on' : ''}" data-act="xolvl" data-l="${l}"><b>${t('xo_' + l)}</b><span>${t('xo_' + l + 'D')}</span></button>`).join('')}</div>
+      <button class="btn primary ckstart" data-act="xostart">${t('ckPlay')}</button>`;
+    else if (!initData) body = `<div class="ckempty">${t('ckNeedTg')}</div>`;
+    else body = `<div id="xolobby">${tnTabHTML('xo')}</div>`;
+    app.innerHTML = `${top(t('xo'))}${modeSwitchHTML('xotab', tab)}${body}
+      <h2 class="sec">${t('ckRulesT')}</h2><ol class="rules"><li>${t('xoR1')}</li><li>${t('xoR2')}</li><li>${t('xoR3')}</li></ol>`;
+    if (tab === 'tn' && initData) xoLobbyStart();
   }
   // Checkers ranking: only games between two real players count (games, wins, losses, draws, rating).
   function ckRankHTML() {
@@ -1637,7 +1833,7 @@
     S.tn = T; S.tnRecvAt = Date.now();
     const on = TN_ON.includes(T.status);
     if (!T.member && on) {   // taken out of the waiting room (away too long)
-      const k = T.game === 'cs' ? 'cs' : 'ck';
+      const k = tnK(T.game);
       tnClear(); toast(t('tnRemoved'));
       if (S.screen === 'tn') { S[k + 'Tab'] = 'tn'; go(k); }
       return;
@@ -1654,22 +1850,24 @@
     tnMaybeOpen();
     chatRender();
   }
+  const tnK = g => (g === 'cs' ? 'cs' : g === 'xo' ? 'xo' : 'ck');
   const tnIsMe = (T, i) => i !== null && i !== undefined && !!(T.players[i] && T.players[i].me);
   // My next game is ready: open it, unless the person is in the middle of something else.
   function tnMaybeOpen() {
     const v = S.tn && S.tn.myGame;
     if (!v || v.status !== 'active' || S.tnOpened.has(v.id)) return;
     // still looking at the result of the last tournament game: it goes back to the room first, then opens this
-    const G = S.screen === 'ck' ? S.ck : S.screen === 'cs' ? S.cs : null;
+    const G = S.screen === 'ck' ? S.ck : S.screen === 'cs' ? S.cs : S.screen === 'xo' ? S.xo : null;
     if (G && G.tourney && G.over && G.tnBack) return;
     tnOpenGame(v);
   }
   function tnOpenGame(v) {
     S.tnOpened.add(v.id);
-    const busyBot = (S.screen === 'ck' && S.ck && !S.ck.online && !S.ck.over) || (S.screen === 'cs' && S.cs && !S.cs.online && !S.cs.over);
+    const busyBot = (S.screen === 'ck' && S.ck && !S.ck.online && !S.ck.over) || (S.screen === 'cs' && S.cs && !S.cs.online && !S.cs.over) || (S.screen === 'xo' && S.xoLocal && !S.xoLocal.over);
     if (S.screen === 'test' || busyBot) { toast(t('tnYourGame')); return; }
     haptic('notificationOccurred', 'success');
-    if (v.game === 'cs') { S.cs = csFromServer(v); S.screen = 'cs'; csConn('ok', v.opp && v.opp.name); }
+    if (v.game === 'xo') { S.xo = xoFromServer(v); S.xoLocal = null; S.screen = 'xo'; render(); }
+    else if (v.game === 'cs') { S.cs = csFromServer(v); S.screen = 'cs'; csConn('ok', v.opp && v.opp.name); }
     else { S.ck = ckFromServer(v); S.screen = 'ck'; ckConn('ok', v.opp && v.opp.name); }
   }
   // After a tournament game: back to the room by itself a few seconds later.
@@ -1711,7 +1909,7 @@
       try {
         const r = await ckApi('tn_leave', { id: T.id });
         if (r.error) { tnErr(r.error); return; }
-        const k = T.game === 'cs' ? 'cs' : 'ck';
+        const k = tnK(T.game);
         tnClear(); S[k + 'Tab'] = 'tn'; S[k] = null; S[k + 'Lobby'] = null; go(k);
       } catch (e) { toast(t('ckErrNet')); }
     });
@@ -1765,7 +1963,7 @@
   function renderTn() {
     const T = S.tn;
     const scene = T && T.status !== 'cancelled';
-    app.innerHTML = `${top(T ? t(T.game === 'cs' ? 'tnCs' : 'tnCk') : t('tnTitle'))}${scene ? '<div id="tnstage"></div>' : ''}<div id="tnroom">${T ? tnRoomHTML() : '<div class="loading small">…</div>'}</div>`;
+    app.innerHTML = `${top(T ? t(T.game === 'cs' ? 'tnCs' : T.game === 'xo' ? 'tnXo' : 'tnCk') : t('tnTitle'))}${scene ? '<div id="tnstage"></div>' : ''}<div id="tnroom">${T ? tnRoomHTML() : '<div class="loading small">…</div>'}</div>`;
     if (scene) sceneMount(document.getElementById('tnstage'));
     tnCdStart();
     watchEnsure(tnLiveOthers().map(x => x.id));
@@ -1874,12 +2072,12 @@
     const a = nm(x.m.a), b = nm(x.m.b);
     return x.aw ? { w: a, b: b } : { w: b, b: a };
   }
-  const wKind = () => (S.tn && S.tn.game === 'cs' ? 'cs' : 'ck');
+  const wKind = () => (S.tn ? tnK(S.tn.game) : 'ck');
   // Is anyone still looking at this game's board?
   function watchWanted(id) {
     if (!S.tnId || !S.tn || S.tn.status !== 'running') return false;
     if (S.screen === 'watch') return S.watch === id;
-    const G = S.screen === 'ck' ? S.ck : S.screen === 'cs' ? S.cs : null;
+    const G = S.screen === 'ck' ? S.ck : S.screen === 'cs' ? S.cs : S.screen === 'xo' ? S.xo : null;
     const onRoomOrGame = S.screen === 'tn' || !!(G && G.tourney === S.tnId);
     return onRoomOrGame && tnLiveOthers().some(x => x.id === id);
   }
@@ -1908,7 +2106,9 @@
   function wBoardHTML(id) {
     const W = S.wg[id];
     if (!W) return `<div class="wload">…</div>`;
-    const v = W.v, cs = !!(v.board && v.board.b), b = cs ? v.board.b : v.board;
+    const v = W.v;
+    if (v.game === 'xo') return xoCellsHTML(v.board.last && v.board.rounds && v.status === 'over' ? v.board.last : v.board.b, null, true);
+    const cs = !!(v.board && v.board.b), b = cs ? v.board.b : v.board;
     const last = new Set(v.last ? (cs ? [v.last.from, v.last.to] : [v.last.from, ...(v.last.path || [])]) : []);
     const chk = cs && v.status === 'active' && CH.inCheck(v.board) ? b.indexOf(6 * v.board.t) : -1;
     let h = '';
@@ -1933,13 +2133,13 @@
     if (wKind() === 'cs') csSprite();
     const cards = L.map(x => {
       const n = tnNames(x), tag = open ? 'button' : 'div';
-      return `<${tag} class="wcard"${open ? ` data-act="tnwatch" data-g="${esc(x.id)}" type="button"` : ''}><div class="ckb wmini${wKind() === 'cs' ? ' csb' : ''}" data-wm="${esc(x.id)}">${wBoardHTML(x.id)}</div><span class="wnames"><i class="ckdot w"></i>${esc(n.w)} <i class="ckdot b"></i>${esc(n.b)}</span></${tag}>`;
+      return `<${tag} class="wcard"${open ? ` data-act="tnwatch" data-g="${esc(x.id)}" type="button"` : ''}><div class="ckb wmini${wKind() === 'cs' ? ' csb' : wKind() === 'xo' ? ' xob' : ''}" data-wm="${esc(x.id)}">${wBoardHTML(x.id)}</div><span class="wnames"><i class="ckdot w"></i>${esc(n.w)} <i class="ckdot b"></i>${esc(n.b)}</span></${tag}>`;
     }).join('');
     return `<h2 class="sec">👁 ${t('tnLiveGames')}</h2><div class="wgrid">${cards}</div>${open ? '' : `<p class="muted small wothers-hint">${t('tnOthersHint')}</p>`}`;
   }
   // After the tournament view changes: refresh the small boards on the game screen and start watching new games.
   function tnOthersRefresh() {
-    const G = S.screen === 'ck' ? S.ck : S.screen === 'cs' ? S.cs : null;
+    const G = S.screen === 'ck' ? S.ck : S.screen === 'cs' ? S.cs : S.screen === 'xo' ? S.xo : null;
     const el = document.getElementById('wothers');
     if (el && G && G.tourney === S.tnId) el.innerHTML = tnOthersHTML(!!G.over);
     watchEnsure(tnLiveOthers().map(x => x.id));
@@ -1956,7 +2156,7 @@
       return `<div class="wpl${on ? ' on' : ''}"><i class="ckdot ${side === 1 ? 'w' : 'b'}"></i><b>${esc(name)}</b>${on ? `<span class="wclock" id="wclock">⏱ ${wClock(W)}</span>` : ''}</div>`;
     };
     const res = !over ? '' : v.result === 1 ? t('tnWWon', { n: esc(n.w) }) : v.result === -1 ? t('tnWWon', { n: esc(n.b) }) : t('tnWDraw');
-    return `${row(-1, n.b)}<div class="ckwrap"><div class="ckb wbig${wKind() === 'cs' ? ' csb' : ''}">${wBoardHTML(id)}</div></div>${row(1, n.w)}
+    return `${row(-1, n.b)}<div class="ckwrap"><div class="ckb wbig${wKind() === 'cs' ? ' csb' : wKind() === 'xo' ? ' xob' : ''}">${wBoardHTML(id)}</div></div>${row(1, n.w)}
       ${over ? `<div class="ckend"><b>${res}</b></div>` : ''}`;
   }
   function renderWatch() {
@@ -2249,7 +2449,7 @@
   function chatCtx() {
     if (!S.tnId || !S.tn || !TN_ON.includes(S.tn.status) || !S.tn.member) return null;
     if (S.screen === 'tn') return { ch: 'room' };
-    const G = S.screen === 'ck' ? S.ck : S.screen === 'cs' ? S.cs : null;
+    const G = S.screen === 'ck' ? S.ck : S.screen === 'cs' ? S.cs : S.screen === 'xo' ? S.xo : null;
     const conn = S.screen === 'ck' ? S.ckConn : S.csConn;
     if (G && G.online && G.tourney === S.tnId && !G.over && !conn) return { ch: G.id, opp: G.opp };
     return null;
@@ -2441,7 +2641,7 @@
   function renderGames() {
     app.innerHTML = `${top(t('games'))}
       ${tnActive() ? `<button class="btn primary ckstart tnresume" data-act="tnroom">🏆 ${t('tnBack')}</button>` : ''}
-      <div class="glist">${gameCardHTML('ck')}${gameCardHTML('cs')}</div>
+      <div class="glist">${gameCardHTML('ck')}${gameCardHTML('cs')}${gameCardHTML('xo')}</div>
       ${tnStepsHTML()}`;
   }
 
@@ -2476,6 +2676,7 @@
     if (sc === 'profile') return S.pf ? 'profile' : null;
     if (sc === 'ck' && !S.ck && !S.ckConn && S.ckTab === 'tn' && initData) return 'tn';
     if (sc === 'cs' && !S.cs && !S.csConn && S.csTab === 'tn' && initData) return 'tn';
+    if (sc === 'xo' && !S.xo && !S.xoLocal && S.xoTab === 'tn' && initData) return 'tn';
     if (sc === 'tn' && S.tn && S.tn.status === 'waiting' && !S.tn.paused) return 'room';
     return null;
   }
@@ -2556,7 +2757,7 @@
   function render() {
     if (S.tour && S.tour.screen !== S.screen) tourClose(false);
     if (tg && tg.BackButton) { if (S.screen === 'menu' || S.screen === 'onboard') tg.BackButton.hide(); else tg.BackButton.show(); }
-    ({ onboard: renderOnboard, profile: renderProfile, menu: renderMenu, intro: renderIntro, test: renderTest, result: renderResult, review: renderReview, about: renderAbout, board: renderBoard, ck: renderCk, drill: renderDrill, cs: renderCs, games: renderGames, tn: renderTn, watch: renderWatch })[S.screen]();
+    ({ onboard: renderOnboard, profile: renderProfile, menu: renderMenu, intro: renderIntro, test: renderTest, result: renderResult, review: renderReview, about: renderAbout, board: renderBoard, ck: renderCk, drill: renderDrill, cs: renderCs, xo: renderXo, games: renderGames, tn: renderTn, watch: renderWatch })[S.screen]();
     bottomNav();
     chatRender();
     window.scrollTo(0, 0);
@@ -2957,7 +3158,7 @@
     if (S.screen === 'test' && S.mode !== 'practice') {
       confirmBox(t('exitQ'), ok => { if (ok) { stopTimers(); if (tg && tg.disableClosingConfirmation) tg.disableClosingConfirmation(); go('menu'); } });
     } else if (S.screen === 'watch') { tnShowRoom(); }
-    else if (S.screen === 'tn' && S.tn) { const k = S.tn.game === 'cs' ? 'cs' : 'ck'; S[k + 'Tab'] = 'tn'; S[k] = null; go(k); }
+    else if (S.screen === 'tn' && S.tn) { const k = tnK(S.tn.game); S[k + 'Tab'] = 'tn'; S[k] = null; go(k); }
     else { stopTimers(); go('menu'); }
   }
 
@@ -3053,6 +3254,12 @@
       case 'gplay': {   // a game card's two doors: against the bot, or the tournament
         const k = b.dataset.g, tab = b.dataset.t, G = S[k];
         if (tab === 'tn' && tnActive()) { tnShowRoom(); break; }
+        if (k === 'xo') {
+          const L = S.xoLocal, openXo = () => { if (S.xoLocal && S.xoLocal.over) S.xoLocal = null; if (S.xo && S.xo.over) S.xo = null; S.xoTab = tab; S.xoLobby = null; go('xo'); };
+          if (tab === 'tn' && L && !L.over) confirmBox(t('gmQuitBot'), ok => { if (ok) { S.xoLocal = null; openXo(); } });
+          else openXo();
+          break;
+        }
         const open = () => { stopTimers(); if (S[k] && S[k].over) S[k] = null; S[k + 'Board'] = null; S[k + 'Lobby'] = null; S[k + 'Tab'] = tab; go(k); };
         if (tab === 'tn' && G && !G.over && !G.online) confirmBox(t('gmQuitBot'), ok => { if (ok) { S[k] = null; open(); } });
         else open();
@@ -3065,18 +3272,25 @@
       case 'tnretry': tnControl('retry'); break;
       case 'tnmore': tnControl('more'); break;
       case 'bdpick': bdPicker(); break;
+      case 'xotab': S.xoTab = b.dataset.t; clearInterval(S.xoLobbyTimer); S.xoLobbyTimer = null; renderXo(); tourHook(); break;
+      case 'xolvl': S.xoLevel = b.dataset.l; store.set('xoLevel', S.xoLevel); renderXo(); break;
+      case 'xostart': xoLocalStart(); break;
+      case 'xocell': if (S.xo) xoSend(Number(b.dataset.i)); else xoLocalTap(Number(b.dataset.i)); break;
+      case 'xoagain': xoLocalStart(true); break;
+      case 'xolevels': S.xoLocal = null; renderXo(); break;
+      case 'xoresign': xoResign(); break;
       case 'sndtog': SFX.set(!SFX.on()); bdToolsRefresh(); SFX.play('ding'); break;
       case 'tnend': tnControl('end'); break;
-      case 'tnnew': tnNew(b.dataset.g === 'cs' ? 'cs' : 'ck'); break;
+      case 'tnnew': tnNew(tnK(b.dataset.g)); break;
       case 'tnjoin': tnJoin(b.dataset.id); break;
       case 'tnback': tnEnter(b.dataset.id); break;
       case 'tnroom': tnShowRoom(); break;
       case 'tnwatch': if (b.dataset.g && tnFindGame(b.dataset.g)) { S.watch = b.dataset.g; S.screen = 'watch'; render(); } break;
-      case 'tnmygame': if (S.tn && S.tn.myGame) { S.tnOpened.add(S.tn.myGame.id); if (S.tn.myGame.game === 'cs') csOpen(S.tn.myGame); else ckOpen(S.tn.myGame); } break;
+      case 'tnmygame': if (S.tn && S.tn.myGame) { S.tnOpened.add(S.tn.myGame.id); const mg = S.tn.myGame; if (mg.game === 'xo') { if (!S.xo || S.xo.id !== mg.id) S.xo = xoFromServer(mg); S.xoLocal = null; go('xo'); } else if (mg.game === 'cs') csOpen(mg); else ckOpen(mg); } break;
       case 'tnleave': tnLeave(); break;
       case 'tnshare': tnShare(); break;
       case 'tncopy': tnCopy(); break;
-      case 'tnagain': { const k = S.tn && S.tn.game === 'cs' ? 'cs' : 'ck'; tnClear(); S[k + 'Tab'] = 'tn'; S[k] = null; S[k + 'Lobby'] = null; go(k); break; }
+      case 'tnagain': { const k = S.tn ? tnK(S.tn.game) : 'ck'; tnClear(); S[k + 'Tab'] = 'tn'; S[k] = null; S[k + 'Lobby'] = null; go(k); break; }
       case 'share': share(); break;
       case 'notify': setNotify(b.dataset.on === '1'); break;
       case 'pick': {
@@ -3130,6 +3344,12 @@
     }
     const old = sp.match(/^(ck|cs)_[a-z0-9]{8}$/);
     if (old) { S[old[1] + 'Tab'] = 'tn'; go(old[1]); toast(t('ckGone')); return true; }
+    const xq = (q.get('xo') || '').match(/^[a-z0-9]{8}$/);
+    if (xq) {
+      S.xoTab = 'tn'; S.screen = 'xo';
+      if (initData) xoOpen(xq[0]); else { render(); toast(t('ckNeedTg')); }
+      return true;
+    }
     const cs = (q.get('cs') || '').match(/^[a-z0-9]{8}$/);
     if (cs) {
       S.csTab = 'tn'; S.screen = 'cs';

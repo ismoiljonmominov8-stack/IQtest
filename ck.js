@@ -160,13 +160,13 @@
   const LEVELS = { easy: { depth: 2, blunder: 0.45, ms: 300 }, standard: { depth: 5, blunder: 0.08, ms: 700 }, hard: { depth: 12, blunder: 0, ms: 1300 } };
 
   /** Picks a move for `turn` at the given level. `rng` is Math.random by default. */
-  function bestMove(b, turn, level, rng) {
+  function bestMove(b, turn, level, rng, cap) {   // cap: optional time limit in ms (the server keeps bots fast)
     rng = rng || Math.random;
     const L = LEVELS[level] || LEVELS.standard;
     const ms = order(moves(b, turn));
     if (ms.length <= 1) return ms[0] || null;
     if (rng() < L.blunder) return ms[Math.floor(rng() * ms.length)];
-    const deadline = Date.now() + L.ms, stats = { n: 0 };
+    const deadline = Date.now() + Math.min(L.ms, cap || L.ms), stats = { n: 0 };
     let scored = ms.map(m => ({ m, v: 0 }));
     for (let d = 1; d <= L.depth; d++) {
       try {

@@ -295,13 +295,13 @@
   const LEVELS = { easy: { depth: 1, blunder: 0.3, ms: 400, slack: 60 }, standard: { depth: 3, blunder: 0.04, ms: 1000, slack: 15 }, hard: { depth: 8, blunder: 0, ms: 2200, slack: 0 } };
 
   /** Picks a move for the side to move at the given level. */
-  function bestMove(s, level, rng) {
+  function bestMove(s, level, rng, cap) {   // cap: optional time limit in ms (the server keeps bots fast)
     rng = rng || Math.random;
     const L = LEVELS[level] || LEVELS.standard;
     const pos = work(s), root = orderMoves(legalOn(pos), pos.b);
     if (root.length <= 1) return root[0] || null;
     if (rng() < L.blunder) return root[Math.floor(rng() * root.length)];
-    const end = Date.now() + L.ms, ctx = { n: 0, deadline: Infinity };   // depth 1 always finishes
+    const end = Date.now() + Math.min(L.ms, cap || L.ms), ctx = { n: 0, deadline: Infinity };   // depth 1 always finishes
     // A move that repeats a position twice already seen is a draw: avoid it unless losing.
     const repeats = m => { const n = apply(s, m); return (n.rep.filter(x => x === n.rep[n.rep.length - 1]).length >= 3); };
     let scored = root.map(m => ({ m, v: 0 }));
