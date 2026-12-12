@@ -32,7 +32,7 @@
     boardMode: 'full', board: null, boardErr: false, boardAt: null, boardTimer: null, boardBusy: false,
     // tournament: room view, room chat, game chats (by game id), games already opened, muted names
     tn: null, tnId: null, tnMsgs: [], tnSince: 0, gMsgs: {}, gSince: {}, tnOpened: new Set(), tnMute: new Set(), chatSeen: {}, chatOpen: {},
-    wg: {}, wPolls: new Set(), watch: null,   // watched tournament games: latest view by id, ids being followed, the one shown big
+    wg: {}, wPolls: new Set(), watch: null, lvNames: {},   // watched tournament games: latest view by id, ids being followed, the one shown big
     // profile: name + character (null until made), first-open form, results shown on the profile page
     pf: null, pfState: 'idle', pfTg: '', ob: null, pfStats: null, pfEdit: null, scn: null
   };
@@ -780,7 +780,7 @@
       ${G.over ? `<div class="ckend ${G.over}"><div class="pet-big" aria-hidden="true"><div class="${G.over === 'win' ? 'pet-walkbig' : 'pet-read'}"></div></div>
         <b>${status}</b><span>${endSub}</span></div>` : ''}
       <div class="ckact">
-        ${G.tourney ? tnGameButtons(G, 'ckresign') : `${G.over ? `<button class="btn primary" data-act="${G.online ? 'cknewgame' : 'ckagain'}">${t(G.online ? 'ckNewGame' : 'ckAgain')}</button>` : `<button class="btn ghost" data-act="ckresign">${t('ckResign')}</button>`}
+        ${G.tourney ? tnGameButtons(G, 'ckresign') : `${G.over ? `<button class="btn primary" data-act="${G.online ? 'live' : 'ckagain'}">${G.online ? '⚔️ ' + t('lvMore') : t('ckAgain')}</button>` : `<button class="btn ghost" data-act="ckresign">${t('ckResign')}</button>`}
         ${G.online ? (G.over ? `<button class="btn ghost" data-act="menu">${t('menu')}</button>` : '') : `<button class="btn ghost" data-act="cklevels">${t('ckChange')}</button>`}`}
       </div>${G.tourney && G.over ? `<p class="muted small tnback">${t('tnAutoBack')}</p>` : ''}${G.tourney ? `<div id="wothers">${tnOthersHTML(!!G.over)}</div>` : ''}`;
     if (G.tourney) watchEnsure(tnLiveOthers().map(x => x.id));
@@ -948,16 +948,16 @@
       const endSub = G.over ? t('xoEnd_' + (G.reason || 'rounds') + (G.over === 'win' ? 'W' : 'L'), { n: esc((G.opp && G.opp.name) || '—'), a: mine, b: theirs }) : '';
       const round = Math.min(G.s.round || 1, 4);
       app.innerHTML = `${top(t('xo'))}
-        <div class="ckbar on"><span class="ckchip ckopp">🏆 ${esc((G.opp && G.opp.name) || '—')}</span><span class="ckchip xome">${t('xoYou')} ${xoMark(G.me)}</span><span class="ckst ${myTurn ? 'me' : ''}">${status}</span>
+        <div class="ckbar on"><span class="ckchip ckopp">${G.tourney ? '🏆' : '⚔️'} ${esc((G.opp && G.opp.name) || '—')}</span><span class="ckchip xome">${t('xoYou')} ${xoMark(G.me)}</span><span class="ckst ${myTurn ? 'me' : ''}">${status}</span>
           ${!G.over ? `<span class="ckchip ckclock${myTurn ? ' me' : ''}" id="xoclock">⏱ 0:${String(xoLeft(G)).padStart(2, '0')}</span>` : ''}</div>
         <div class="xoscore" aria-live="polite"><span>${t(round >= 4 ? 'xoSudden' : 'xoRound', { r: round })}</span><b>${t('you')} ${mine} : ${theirs}</b></div>
         <div class="ckwrap"><div class="ckb xob" id="xob">${xoCellsHTML(b, myTurn, false, showing ? null : G.fresh)}</div></div>
         ${bdToolsHTML()}
         ${G.over ? `<div class="ckend ${G.over}"><div class="pet-big" aria-hidden="true"><div class="${G.over === 'win' ? 'pet-walkbig' : 'pet-read'}"></div></div><b>${status}</b><span>${endSub}</span></div>` : ''}
-        <div class="ckact">${tnGameButtons(G, 'xoresign')}</div>${G.over ? `<p class="muted small tnback">${t('tnAutoBack')}</p>` : ''}<div id="wothers">${tnOthersHTML(!!G.over)}</div>`;
+        <div class="ckact">${G.tourney ? tnGameButtons(G, 'xoresign') : G.over ? `<button class="btn primary" data-act="live">⚔️ ${t('lvMore')}</button><button class="btn ghost" data-act="menu">${t('menu')}</button>` : `<button class="btn ghost" data-act="xoresign">${t('ckResign')}</button>`}</div>${G.over && G.tourney ? `<p class="muted small tnback">${t('tnAutoBack')}</p>` : ''}${G.tourney ? `<div id="wothers">${tnOthersHTML(!!G.over)}</div>` : ''}`;
       G.fresh = null;
-      watchEnsure(tnLiveOthers().map(x => x.id));
-      if (G.over) tnReturnSoon('xo', G); else { xoPoll(); xoTickStart(); }
+      if (G.tourney) watchEnsure(tnLiveOthers().map(x => x.id));
+      if (G.over) { if (G.tourney) tnReturnSoon('xo', G); } else { xoPoll(); xoTickStart(); }
       return;
     }
     if (L) {   // against the bot
@@ -1451,7 +1451,7 @@
       ${G.over ? `<div class="ckend ${G.over}"><div class="pet-big" aria-hidden="true"><div class="${G.over === 'win' ? 'pet-walkbig' : 'pet-read'}"></div></div>
         <b>${status}</b><span>${endSub}</span></div>` : ''}
       <div class="ckact">
-        ${G.tourney ? tnGameButtons(G, 'csresign') : `${G.over ? `<button class="btn primary" data-act="${G.online ? 'csnewgame' : 'csagain'}">${t(G.online ? 'ckNewGame' : 'ckAgain')}</button>` : `<button class="btn ghost" data-act="csresign">${t('ckResign')}</button>`}
+        ${G.tourney ? tnGameButtons(G, 'csresign') : `${G.over ? `<button class="btn primary" data-act="${G.online ? 'live' : 'csagain'}">${G.online ? '⚔️ ' + t('lvMore') : t('ckAgain')}</button>` : `<button class="btn ghost" data-act="csresign">${t('ckResign')}</button>`}
         ${G.online ? (G.over ? `<button class="btn ghost" data-act="menu">${t('menu')}</button>` : '') : `<button class="btn ghost" data-act="cslevels">${t('ckChange')}</button>`}`}
       </div>${G.tourney && G.over ? `<p class="muted small tnback">${t('tnAutoBack')}</p>` : ''}${G.tourney ? `<div id="wothers">${tnOthersHTML(!!G.over)}</div>` : ''}`;
     if (G.tourney) watchEnsure(tnLiveOthers().map(x => x.id));
@@ -2643,8 +2643,10 @@
   function renderGames() {
     app.innerHTML = `${top(t('games'))}
       ${tnActive() ? `<button class="btn primary ckstart tnresume" data-act="tnroom">🏆 ${t('tnBack')}</button>` : ''}
+      ${liveCardHTML()}
       <div class="glist">${gameCardHTML('ck')}${gameCardHTML('cs')}${gameCardHTML('xo')}</div>
       ${tnStepsHTML()}`;
+    liveList();
   }
 
   function renderAbout() {
@@ -2759,7 +2761,7 @@
   function render() {
     if (S.tour && S.tour.screen !== S.screen) tourClose(false);
     if (tg && tg.BackButton) { if (S.screen === 'menu' || S.screen === 'onboard') tg.BackButton.hide(); else tg.BackButton.show(); }
-    ({ onboard: renderOnboard, profile: renderProfile, menu: renderMenu, daily: renderDaily, intro: renderIntro, test: renderTest, result: renderResult, review: renderReview, about: renderAbout, board: renderBoard, ck: renderCk, drill: renderDrill, cs: renderCs, xo: renderXo, games: renderGames, tn: renderTn, watch: renderWatch })[S.screen]();
+    ({ onboard: renderOnboard, profile: renderProfile, menu: renderMenu, daily: renderDaily, live: renderLive, lwatch: renderLiveWatch, intro: renderIntro, test: renderTest, result: renderResult, review: renderReview, about: renderAbout, board: renderBoard, ck: renderCk, drill: renderDrill, cs: renderCs, xo: renderXo, games: renderGames, tn: renderTn, watch: renderWatch })[S.screen]();
     bottomNav();
     chatRender();
     window.scrollTo(0, 0);
@@ -2785,6 +2787,260 @@
     } catch (e) { return ''; }
   }
   const limitMsg = quiz => t(quiz ? 'limitBaseQuiz' : 'limitBase') + ' ' + (S.limitT ? t('limitAt', { t: S.limitT }) : t('limitLater'));
+
+  /* ---------------- Live: people online now, in-app duels, 🤖 bot matches to watch ----------------
+     While the app is open it pings the server every 10 s (every 3-4 s on the live screens or while waiting for an
+     answer). A challenge shows up on the other phone as a pop-up (Accept / Decline); nothing goes to the bot chat.
+     The bot matches are real games played on the server between two 🤖 bots; anyone can watch them. */
+  const LIVE_GAMES = ['ck', 'cs', 'xo'];
+  const lvIcon = g => g === 'cs' ? '♞' : g === 'xo' ? '⭕' : '♟';
+  const LV_ERR = { offline: 'lvErrOffline', target_busy: 'lvErrTBusy', declined_recent: 'lvErrDeclined', rate: 'lvErrRate', in_tourney: 'lvErrTourney', busy: 'lvErrBusy', opp_busy: 'lvErrOppBusy', gone: 'lvErrGone' };
+  // challenges this phone already dealt with (kept across a reload, so an answered one isn't shown again)
+  const lvDone = id => (store.get('lvDone', []) || []).includes(id);
+  const lvDoneAdd = id => { const a = (store.get('lvDone', []) || []).filter(x => x !== id); a.push(id); store.set('lvDone', a.slice(-30)); };
+  let lvTimer = null;
+  const liveFast = () => S.screen === 'live' || S.screen === 'lwatch' || !!S.liveOut;
+  function liveSchedule(ms) { clearTimeout(lvTimer); lvTimer = setTimeout(liveTick, ms); }
+  async function liveTick() {
+    if (!initData) return;
+    if (document.visibilityState === 'hidden') { liveSchedule(10000); return; }
+    clearTimeout(lvTimer); lvTimer = null;
+    try {
+      const r = await api('live_ping', { lang: S.lang });
+      liveIncoming(r.incoming);
+      liveOutgoing(r.outgoing);
+    } catch (e) { }
+    if (S.screen === 'live') liveList();
+    if (!lvTimer) liveSchedule(S.liveOut ? 2500 : liveFast() ? 4000 : 10000);
+  }
+  async function liveList() {
+    if (!initData || S.lvListBusy) return;
+    S.lvListBusy = true;
+    try {
+      const r = await api('live_list', { lang: S.lang });
+      S.live = { n: r.n | 0, online: Array.isArray(r.online) ? r.online : [], shows: Array.isArray(r.shows) ? r.shows : [] }; S.lvErr = false;
+      for (const v of S.live.shows) {
+        S.lvNames[v.id] = { w: v.w, b: v.b };
+        const W = S.wg[v.id];
+        if (!W || v.version >= W.v.version) S.wg[v.id] = { v, at: Date.now() };
+      }
+    } catch (e) { S.lvErr = true; }
+    S.lvListBusy = false;
+    if (S.screen === 'live') liveRefresh();
+    else if (S.screen === 'games') { const el = document.getElementById('lvcard'); if (el) el.outerHTML = liveCardHTML(); }
+  }
+  function liveCardHTML() {
+    const L = S.live, n = L ? L.n : null;
+    const sub = !initData ? t('lvCardSub') : n === null ? t('lvCardSub') : n ? t('lvCardN', { n }) : t('lvCardNone');
+    const avs = L && L.online.length ? `<span class="lvavs" aria-hidden="true">${L.online.slice(0, 3).map(p => `<img src="${avSrc(p.avatar)}" alt="">`).join('')}</span>` : '';
+    return `<button class="lvcard" id="lvcard" data-act="live"><span class="lvdot" aria-hidden="true"></span><span class="tx"><b>${t('lvTitle')}</b><small>${sub}</small></span>${avs}<span class="dgo">${ICON.go}</span></button>`;
+  }
+  function livePeopleHTML() {
+    const L = S.live;
+    if (!L) return `<div class="loading">${S.lvErr ? t('serverErr') : '…'}</div>`;
+    if (!L.online.length) return `<div class="lvempty"><span aria-hidden="true">🌙</span><b>${t('lvNobody')}</b><small>${t('lvNobodySub')}</small><button class="btn" data-act="lvinvite">📨 ${t('lvInvite')}</button></div>`;
+    const O = S.liveOut;
+    return `<ul class="lvlist">${L.online.map(p => {
+      const waiting = O && O.to === p.id;
+      const btn = p.busy ? '' : `<button class="btn lvch" data-act="lvpick" data-p="${esc(p.id)}" data-n="${esc(p.name || '—')}" ${O ? 'disabled' : ''}>${waiting ? '⏳' : '⚔️'} ${t('lvChallenge')}</button>`;
+      return `<li class="lvp${p.busy ? ' busy' : ''}"><img class="lvav" src="${avSrc(p.avatar)}" alt=""><span class="lvname"><b>${esc(p.name || '—')}</b><small><i class="lvst" aria-hidden="true"></i>${p.busy ? t('lvPlaying') : t('lvFree')}</small></span>${btn}</li>`;
+    }).join('')}</ul>`;
+  }
+  function liveShowsHTML() {
+    const L = S.live;
+    if (!L) return '';
+    if ((L.shows || []).some(x => x.game === 'cs')) csSprite();
+    return `<div class="wgrid lvgrid">${(L.shows || []).map(x => `<button class="wcard lvshow" type="button" data-act="lvwatch" data-g="${esc(x.id)}">
+      <span class="lvtag">${lvIcon(x.game)} ${t(x.game)}</span>
+      <div class="ckb wmini${x.game === 'cs' ? ' csb' : x.game === 'xo' ? ' xob' : ''}" data-wm="${esc(x.id)}">${wBoardHTML(x.id)}</div>
+      <span class="wnames"><span>${esc(x.w)}</span><span>${esc(x.b)}</span></span>
+      ${x.status === 'over' ? `<small class="lvover">${t('lvOver')}</small>` : `<small class="lvlive">● ${t('lvLiveNow')}</small>`}</button>`).join('')}</div>`;
+  }
+  function renderLive() {
+    if (!initData) {
+      app.innerHTML = `${top(t('lvTitle'))}<div class="loading">${t('lvNeedTg')}</div><div class="actions"><button class="btn" data-act="games">${t('games')}</button></div>`;
+      return;
+    }
+    app.innerHTML = `${top(t('lvTitle'))}
+      <p class="lead lvlead">${t('lvLead')}</p>
+      <h2 class="sec">🟢 ${t('lvOnline')} <span class="muted small" id="lvn">${S.live ? '· ' + S.live.n : ''}</span></h2>
+      <div id="lvpeople">${livePeopleHTML()}</div>
+      <h2 class="sec">🤖 ${t('lvBots')}</h2>
+      <p class="muted small lvbotsub">${t('lvBotsSub')}</p>
+      <div id="lvshows">${liveShowsHTML()}</div>`;
+    if (!S.live) liveList();
+  }
+  // Updates the lists without redrawing the screen (no jump while scrolling).
+  function liveRefresh() {
+    if (S.screen !== 'live') return;
+    const a = document.getElementById('lvpeople'), b = document.getElementById('lvshows'), n = document.getElementById('lvn');
+    if (!a || !b) { renderLive(); return; }
+    a.innerHTML = livePeopleHTML(); b.innerHTML = liveShowsHTML();
+    if (n) n.textContent = S.live ? '· ' + S.live.n : '';
+  }
+  function liveOpen() {
+    // a finished duel (not a tournament game) is put away when going back to the live list
+    for (const k of ['ck', 'cs', 'xo']) if (S[k] && S[k].online && S[k].over && !S[k].tourney) S[k] = null;
+    go('live'); liveTick();
+  }
+  function sheetOpen(cls, html) {
+    const bg = document.createElement('div');
+    bg.className = 'sheet-bg ' + cls;
+    bg.innerHTML = html;
+    document.body.appendChild(bg);
+    requestAnimationFrame(() => bg.classList.add('open'));
+    return bg;
+  }
+  function sheetClose(sel) { document.querySelectorAll(sel).forEach(bg => { bg.classList.remove('open'); setTimeout(() => bg.remove(), 250); }); }
+  // Choose the game for a challenge.
+  function livePick(pid, name) {
+    if (S.liveOut || document.querySelector('.sheet-bg.lvpicksh')) return;
+    const bg = sheetOpen('lvpicksh', `<div class="sheet" role="dialog" aria-modal="true" aria-labelledby="lvT"><div class="bell" aria-hidden="true">⚔️</div><h2 id="lvT"></h2><p>${t('lvPickSub')}</p>
+      <div class="lvgames">${LIVE_GAMES.map(g => `<button class="btn lvg g-${g}" data-g="${g}"><span aria-hidden="true">${lvIcon(g)}</span>${t(g)}</button>`).join('')}</div>
+      <button class="btn wide ghost" data-x>${t('lvCancel')}</button></div>`);
+    bg.querySelector('h2').textContent = t('lvPickT', { n: name });
+    bg.addEventListener('click', e => {
+      const g = e.target.closest('[data-g]');
+      if (g) { sheetClose('.lvpicksh'); liveChallenge(pid, name, g.dataset.g); return; }
+      if (e.target.closest('[data-x]') || e.target === bg) sheetClose('.lvpicksh');
+    });
+  }
+  async function liveChallenge(pid, name, game) {
+    try {
+      const r = await api('live_challenge', { to: pid, game, lang: S.lang });
+      S.liveOut = { id: r.id, to: pid, name: r.name || name, game, until: Date.now() + (r.left || 40) * 1000 };
+      haptic('impactOccurred', 'light');
+      liveWaitSheet(); liveRefresh(); liveSchedule(2500);
+    } catch (e) { toast(t(LV_ERR[e.code] || 'serverErr')); }
+  }
+  // Waiting for the other player's answer.
+  function liveWaitSheet() {
+    sheetClose('.lvwait');
+    const O = S.liveOut; if (!O) return;
+    const bg = sheetOpen('lvwait', `<div class="sheet" role="dialog" aria-modal="true" aria-labelledby="lvW"><div class="lvring" aria-hidden="true"><span>${lvIcon(O.game)}</span></div><h2 id="lvW"></h2><p class="lvsec"></p><button class="btn wide ghost" data-x>${t('lvCancelCh')}</button></div>`);
+    bg.querySelector('h2').textContent = t('lvWaitT', { n: O.name });
+    const upd = () => { const p = bg.querySelector('.lvsec'); if (p) p.textContent = t('lvWaitS', { s: Math.max(0, Math.ceil((O.until - Date.now()) / 1000)), g: t(O.game) }); };
+    upd(); clearInterval(O.tick); O.tick = setInterval(upd, 500);
+    bg.addEventListener('click', e => { if (e.target.closest('[data-x]')) liveCancel(); });
+  }
+  function liveWaitEnd() { const O = S.liveOut; if (O) { clearInterval(O.tick); lvDoneAdd(O.id); } S.liveOut = null; sheetClose('.lvwait'); }
+  async function liveCancel() {
+    const O = S.liveOut; if (!O) return;
+    liveWaitEnd(); liveRefresh();
+    try {
+      const r = await api('live_cancel', { id: O.id });
+      // answered at the same moment: the game is on
+      if (r.duel && r.duel.status === 'accepted' && r.duel.gameId) liveOpenGame(r.duel.game, r.duel.gameId);
+    } catch (e) { }
+  }
+  function liveOutgoing(o) {
+    if (!o) return;
+    let O = S.liveOut;
+    // the app was reopened while a challenge of mine was still waiting: show it again
+    if (!O && o.status === 'pending' && !lvDone(o.id)) { S.liveOut = O = { id: o.id, to: null, name: o.name, game: o.game, until: Date.now() + o.left * 1000 }; liveWaitSheet(); }
+    if (!O && o.status === 'accepted' && o.gameId && !lvDone(o.id)) { lvDoneAdd(o.id); liveOpenGame(o.game, o.gameId); return; }
+    if (!O || o.id !== O.id) return;
+    if (o.status === 'pending') { O.until = Date.now() + o.left * 1000; return; }
+    if (o.status === 'accepted' && !o.gameId) return;   // the game is being made
+    liveWaitEnd();
+    if (o.status === 'accepted') liveOpenGame(o.game, o.gameId);
+    else { toast(t(o.status === 'declined' ? 'lvDeclined' : o.status === 'expired' ? 'lvExpired' : o.status === 'failed' ? 'lvFailed' : 'lvCancelled', { n: O.name || '—' })); haptic('notificationOccurred', 'warning'); }
+    liveRefresh();
+  }
+  async function liveOpenGame(kind, id) {
+    if (S.screen === 'test') { toast(t('lvStartedAway')); return; }
+    try {
+      const r = await ckApi(kind + '_state', { id, v: -1 });
+      if (r.game) duelOpen(r.game); else toast(t('ckErrNet'));
+    } catch (e) { toast(t('ckErrNet')); }
+  }
+  function duelOpen(v) {
+    sheetClose('.sheet-bg');
+    haptic('notificationOccurred', 'success'); SFX.play('ding');
+    if (v.game === 'xo') { S.xo = xoFromServer(v); S.xoLocal = null; S.screen = 'xo'; render(); }
+    else if (v.game === 'cs') { S.cs = csFromServer(v); S.screen = 'cs'; csConn('ok', v.opp && v.opp.name); }
+    else { S.ck = ckFromServer(v); S.screen = 'ck'; ckConn('ok', v.opp && v.opp.name); }
+  }
+  // Someone challenges me: a pop-up over whatever is on screen (not over a test).
+  function liveIncoming(i) {
+    const I = S.liveIn;
+    if (I && (!i || i.id !== I.id)) liveInEnd();          // withdrawn or expired
+    if (!i || lvDone(i.id) || S.screen === 'test' || S.screen === 'onboard') return;
+    if (S.liveIn) { S.liveIn.until = Date.now() + i.left * 1000; return; }
+    S.liveIn = { ...i, until: Date.now() + i.left * 1000 };
+    const bg = sheetOpen('lvin', `<div class="sheet" role="alertdialog" aria-modal="true" aria-labelledby="lvI"><img class="lvinav" src="${avSrc(i.avatar)}" alt=""><h2 id="lvI"></h2><p class="lvsec"></p>
+      <div class="lvans"><button class="btn primary" data-a="1">✅ ${t('lvAccept')}</button><button class="btn ghost" data-a="0">${t('lvDecline')}</button></div></div>`);
+    bg.querySelector('h2').textContent = t('lvInT', { n: i.name || '—', g: lvIcon(i.game) + ' ' + t(i.game) });
+    const upd = () => {
+      const L = S.liveIn; if (!L) return;
+      const s = Math.max(0, Math.ceil((L.until - Date.now()) / 1000)), p = bg.querySelector('.lvsec');
+      if (p) p.textContent = t('lvInS', { s });
+      if (s <= 0) liveInEnd();
+    };
+    upd(); S.liveIn.tick = setInterval(upd, 500);
+    haptic('notificationOccurred', 'warning'); SFX.play('ding');
+    bg.addEventListener('click', e => { const a = e.target.closest('[data-a]'); if (a) liveAnswer(a.dataset.a === '1'); });
+  }
+  function liveInEnd() { const I = S.liveIn; if (I) clearInterval(I.tick); S.liveIn = null; sheetClose('.lvin'); }
+  async function liveAnswer(accept) {
+    const I = S.liveIn; if (!I) return;
+    lvDoneAdd(I.id); liveInEnd();
+    try {
+      const r = await api('live_answer', { id: I.id, accept, lang: S.lang });
+      if (accept && r.game) duelOpen(r.game);
+    } catch (e) { if (accept) toast(t(LV_ERR[e.code] || 'serverErr')); }
+  }
+  // Watching one bot match.
+  function liveWatchBoxHTML() {
+    const id = S.lvWatch, W = S.wg[id], v = W.v, n = S.lvNames[id] || { w: '🤖', b: '🤖' }, over = v.status === 'over';
+    const mark = side => v.game === 'xo' ? `<span class="wmk">${xoMark(side)}</span>` : `<i class="ckdot ${side === 1 ? 'w' : 'b'}"></i>`;
+    const row = side => `<div class="wpl${!over && v.turn === side ? ' on' : ''}">${mark(side)}<b>${esc(side === 1 ? n.w : n.b)}</b>${!over && v.turn === side ? `<span class="wclock">${t('lvThinking')}</span>` : ''}</div>`;
+    const sc = v.game === 'xo' && v.board && v.board.sc ? `<div class="xoscore"><span>${t(Math.min(v.board.round || 1, 4) >= 4 ? 'xoSudden' : 'xoRound', { r: Math.min(v.board.round || 1, 4) })}</span><b>X ${v.board.sc[0]} : ${v.board.sc[1]} O</b></div>` : '';
+    const res = !over ? '' : v.result === 1 ? t('tnWWon', { n: esc(n.w) }) : v.result === -1 ? t('tnWWon', { n: esc(n.b) }) : t('tnWDraw');
+    return `${row(-1)}${sc}<div class="ckwrap"><div class="ckb wbig${v.game === 'cs' ? ' csb' : v.game === 'xo' ? ' xob' : ''}">${wBoardHTML(id)}</div></div>${row(1)}
+      ${over ? `<div class="ckend"><b>${res}</b><span>${t('lvNextSoon')}</span></div>` : ''}`;
+  }
+  function renderLiveWatch() {
+    const W = S.wg[S.lvWatch];
+    if (!W) { go('live'); return; }
+    if (W.v.game === 'cs') csSprite();
+    app.innerHTML = `${top('👁 ' + t('lvWatchT'))}<div id="wbox">${liveWatchBoxHTML()}</div>
+      <p class="muted small">${t('lvWatchNote')}</p>
+      <div class="ckact"><button class="btn primary" data-act="live">🟢 ${t('lvBack')}</button></div>`;
+    liveWatchLoop(S.lvWatch);
+  }
+  async function liveWatchLoop(id) {
+    if (S.lvPolling === id) return;
+    S.lvPolling = id;
+    let fails = 0;
+    const here = () => S.screen === 'lwatch' && S.lvWatch === id;
+    while (here()) {
+      const W = S.wg[id];
+      if (W.v.status === 'over') break;
+      try {
+        const r = await ckApi(W.v.game + '_state', { id, v: W.v.version }, WAIT_MS);
+        if (!r.game) break;
+        fails = 0;
+        if (r.game.version !== W.v.version) {
+          S.wg[id] = { v: r.game, at: Date.now() };
+          if (here()) { const box = document.getElementById('wbox'); if (box) box.innerHTML = liveWatchBoxHTML(); SFX.play('move'); }
+        }
+      } catch (e) { if (++fails > 3) break; await new Promise(x => setTimeout(x, 2000 * fails)); }
+    }
+    if (S.lvPolling === id) S.lvPolling = null;
+    // the match is over: after a moment the next one of the same game is shown
+    if (here() && S.wg[id] && S.wg[id].v.status === 'over') setTimeout(async () => {
+      if (!here()) return;
+      S.live = null; await liveList();
+      const nx = S.live && (S.live.shows || []).find(x => x.game === S.wg[id].v.game && x.status === 'active');
+      if (here() && nx) { S.lvWatch = nx.id; renderLiveWatch(); }
+    }, 16000);
+  }
+  function liveInvite() {
+    const link = CONFIG.APP_LINK, text = t('lvInviteText');
+    const url = 'https://t.me/share/url?url=' + encodeURIComponent(link) + '&text=' + encodeURIComponent(text);
+    if (tg && tg.openTelegramLink) tg.openTelegramLink(url); else window.open(url, '_blank');
+  }
 
   /* ---------------- Daily challenge ---------------- */
   // The same 10 questions for everyone today (Tashkent day), one try, a streak of days in a row, today's board.
@@ -3290,6 +3546,8 @@
       const daily = S.mode === 'daily';
       confirmBox(t(daily ? 'dExitQ' : 'exitQ'), ok => { if (ok) { stopTimers(); if (tg && tg.disableClosingConfirmation) tg.disableClosingConfirmation(); if (daily) dailyOpen(); else go('menu'); } });
     } else if (S.screen === 'watch') { tnShowRoom(); }
+    else if (S.screen === 'lwatch') go('live');
+    else if (S.screen === 'live') go('games');
     else if (S.screen === 'tn' && S.tn) { const k = tnK(S.tn.game); S[k + 'Tab'] = 'tn'; S[k] = null; go(k); }
     else { stopTimers(); go('menu'); }
   }
@@ -3425,6 +3683,10 @@
       case 'tnagain': { const k = S.tn ? tnK(S.tn.game) : 'ck'; tnClear(); S[k + 'Tab'] = 'tn'; S[k] = null; S[k + 'Lobby'] = null; go(k); break; }
       case 'share': share(); break;
       case 'daily': dailyOpen(); break;
+      case 'live': liveOpen(); break;
+      case 'lvpick': livePick(b.dataset.p, b.dataset.n); break;
+      case 'lvwatch': if (S.wg[b.dataset.g]) { S.lvWatch = b.dataset.g; go('lwatch'); } break;
+      case 'lvinvite': liveInvite(); break;
       case 'dstart': dailyStart(); break;
       case 'dretry': dailySubmit(); break;
       case 'dshare': dailyShare(); break;
@@ -3514,6 +3776,8 @@
   if (initData) {
     // Inside Telegram: the profile decides whether the first-open form comes first.
     dailyLoad();
+    liveTick();
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') liveTick(); });
     pfLoad().then(() => {
       if (S.pfState === 'ok' && !S.pf) { S.ob = null; go('onboard'); }
       else routeStart();
