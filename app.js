@@ -331,10 +331,11 @@
       <div class="gc-btns">
         <button class="gbtn bot" data-act="gplay" data-g="${k}" data-t="bot"><b><span aria-hidden="true">${botOn ? '▶' : '🤖'}</span> ${t(botOn ? 'gmContinue' : 'gmBot')}</b><small>${t('gmBotSub')}</small></button>
         <button class="gbtn tn" data-act="gplay" data-g="${k}" data-t="tn"><b><span aria-hidden="true">🏆</span> ${t('gmTn')}</b><small>${t('gmTnSub')}</small></button>
+        <button class="gbtn glv" data-act="glive" data-g="${k}"><b><i class="lvdot" aria-hidden="true"></i> ${t('gmLive')}</b><small data-lvn>${liveSubText()}</small></button>
       </div></div>`;
   }
   const tnStepsHTML = () => `<div class="ghow"><h3>${t('gmHowT')}</h3><ol>${[1, 2, 3].map(i => `<li><i aria-hidden="true">${i}</i><span><b>${t('gmS' + i + 't')}</b>${t('gmS' + i)}</span></li>`).join('')}</ol></div>`;
-  const modeSwitchHTML = (act, tab) => `<div class="gmode" role="tablist">${['bot', 'tn'].map(x => `<button role="tab" aria-selected="${x === tab}" class="m-${x}${x === tab ? ' on' : ''}" data-act="${act}" data-t="${x}"><span class="gm-ic" aria-hidden="true">${x === 'bot' ? '🤖' : '🏆'}</span><b>${t(x === 'bot' ? 'gmBot' : 'gmTn')}</b><small>${t(x === 'bot' ? 'gmBotSub' : 'gmTnSub')}</small></button>`).join('')}</div>`;
+  const modeSwitchHTML = (act, tab) => `<div class="gmode" role="tablist">${['bot', 'tn'].map(x => `<button role="tab" aria-selected="${x === tab}" class="m-${x}${x === tab ? ' on' : ''}" data-act="${act}" data-t="${x}"><span class="gm-ic" aria-hidden="true">${x === 'bot' ? '🤖' : '🏆'}</span><b>${t(x === 'bot' ? 'gmBot' : 'gmTn')}</b><small>${t(x === 'bot' ? 'gmBotSub' : 'gmTnSub')}</small></button>`).join('')}<button class="m-live" data-act="glive" data-g="${act.slice(0, 2)}"><span class="gm-ic" aria-hidden="true">🟢</span><b>${t('gmLive')}</b><small data-lvn>${liveSubText()}</small></button></div>`;
 
   function renderMenu() {
     const pill = (cls, act, extra, icon, title, meta) => navCard('pill ' + cls, act, extra, icon, title, meta);
@@ -2828,7 +2829,9 @@
     S.lvListBusy = false;
     if (S.screen === 'live') liveRefresh();
     else if (S.screen === 'games') { const el = document.getElementById('lvcard'); if (el) el.outerHTML = liveCardHTML(); }
+    document.querySelectorAll('[data-lvn]').forEach(el => { el.textContent = liveSubText(); });
   }
+  const liveSubText = () => (!S.live && initData && !S.lvListBusy && setTimeout(liveList, 0), 0) || S.live ? (S.live.n ? t('gmLiveN', { n: S.live.n }) : t('gmLiveBots')) : t('gmLiveSub');
   function liveCardHTML() {
     const L = S.live, n = L ? L.n : null;
     const sub = !initData ? t('lvCardSub') : n === null ? t('lvCardSub') : n ? t('lvCardN', { n }) : t('lvCardNone');
@@ -2850,7 +2853,8 @@
     const L = S.live;
     if (!L) return '';
     if ((L.shows || []).some(x => x.game === 'cs')) csSprite();
-    return `<div class="wgrid lvgrid">${(L.shows || []).map(x => `<button class="wcard lvshow" type="button" data-act="lvwatch" data-g="${esc(x.id)}">
+    const shows = (L.shows || []).slice().sort((a, b) => (b.game === S.lvGame) - (a.game === S.lvGame));
+    return `<div class="wgrid lvgrid">${shows.map(x => `<button class="wcard lvshow" type="button" data-act="lvwatch" data-g="${esc(x.id)}">
       <span class="lvtag">${lvIcon(x.game)} ${t(x.game)}</span>
       <div class="ckb wmini${x.game === 'cs' ? ' csb' : x.game === 'xo' ? ' xob' : ''}" data-wm="${esc(x.id)}">${wBoardHTML(x.id)}</div>
       <span class="wnames"><span>${esc(x.w)}</span><span>${esc(x.b)}</span></span>
@@ -2861,8 +2865,8 @@
       app.innerHTML = `${top(t('lvTitle'))}<div class="loading">${t('lvNeedTg')}</div><div class="actions"><button class="btn" data-act="games">${t('games')}</button></div>`;
       return;
     }
-    app.innerHTML = `${top(t('lvTitle'))}
-      <p class="lead lvlead">${t('lvLead')}</p>
+    app.innerHTML = `${top(S.lvGame ? t('lvTitle') + ' · ' + t(S.lvGame) : t('lvTitle'))}
+      <p class="lead lvlead">${t(S.lvGame ? 'lvLeadG' : 'lvLead', { g: S.lvGame ? lvIcon(S.lvGame) + ' ' + t(S.lvGame) : '' })}</p>
       <h2 class="sec">🟢 ${t('lvOnline')} <span class="muted small" id="lvn">${S.live ? '· ' + S.live.n : ''}</span></h2>
       <div id="lvpeople">${livePeopleHTML()}</div>
       <h2 class="sec">🤖 ${t('lvBots')}</h2>
@@ -2879,6 +2883,7 @@
     if (n) n.textContent = S.live ? '· ' + S.live.n : '';
   }
   function liveOpen() {
+    if (S.lvGame === undefined) S.lvGame = null;
     // a finished duel (not a tournament game) is put away when going back to the live list
     for (const k of ['ck', 'cs', 'xo']) if (S[k] && S[k].online && S[k].over && !S[k].tourney) S[k] = null;
     go('live'); liveTick();
@@ -2895,6 +2900,7 @@
   // Choose the game for a challenge.
   function livePick(pid, name) {
     if (S.liveOut || document.querySelector('.sheet-bg.lvpicksh')) return;
+    if (S.lvGame) { liveChallenge(pid, name, S.lvGame); return; }
     const bg = sheetOpen('lvpicksh', `<div class="sheet" role="dialog" aria-modal="true" aria-labelledby="lvT"><div class="bell" aria-hidden="true">⚔️</div><h2 id="lvT"></h2><p>${t('lvPickSub')}</p>
       <div class="lvgames">${LIVE_GAMES.map(g => `<button class="btn lvg g-${g}" data-g="${g}"><span aria-hidden="true">${lvIcon(g)}</span>${t(g)}</button>`).join('')}</div>
       <button class="btn wide ghost" data-x>${t('lvCancel')}</button></div>`);
@@ -3683,7 +3689,8 @@
       case 'tnagain': { const k = S.tn ? tnK(S.tn.game) : 'ck'; tnClear(); S[k + 'Tab'] = 'tn'; S[k] = null; S[k + 'Lobby'] = null; go(k); break; }
       case 'share': share(); break;
       case 'daily': dailyOpen(); break;
-      case 'live': liveOpen(); break;
+      case 'live': S.lvGame = null; liveOpen(); break;
+      case 'glive': S.lvGame = LIVE_GAMES.includes(b.dataset.g) ? b.dataset.g : null; liveOpen(); break;
       case 'lvpick': livePick(b.dataset.p, b.dataset.n); break;
       case 'lvwatch': if (S.wg[b.dataset.g]) { S.lvWatch = b.dataset.g; go('lwatch'); } break;
       case 'lvinvite': liveInvite(); break;

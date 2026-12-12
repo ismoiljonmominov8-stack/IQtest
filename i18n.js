@@ -2,6 +2,8 @@
 window.I18N = {
   uz: {
     title: 'IQ test',
+    gmLive: 'Jonli o\'yinchilar', gmLiveN: 'Hozir onlayn: {n} · chaqiring', gmLiveBots: 'Botlar o\'yinini tomosha qiling', gmLiveSub: 'Onlayn o\'yinchi bilan bellashing',
+    lvLeadG: 'Ilovani hozir ochib turganlar. ⚔️ Chaqirish tugmasini bosing: u qabul qilsa, {g} o\'yini shu yerda boshlanadi.',
     lvTitle: 'Jonli', lvCardSub: 'Onlayn o\'yinchilar va botlar o\'yini', lvCardN: 'Hozir onlayn: {n} kishi · bellashuvga chaqiring', lvCardNone: 'Hozir hech kim yo\'q · 🤖 botlar o\'yinini tomosha qiling',
     lvNeedTg: 'Jonli bo\'lim Telegram ichida ochilganda ishlaydi.', lvLead: 'Ilovani hozir ochib turganlar. Birini tanlang, o\'yinni tanlang, u qabul qilsa, o\'yin shu yerda boshlanadi.',
     lvOnline: 'Hozir onlayn', lvBots: 'Botlar o\'ynamoqda', lvBotsSub: 'Haqiqiy o\'yinlar, 🤖 botlar bir-biriga qarshi. Bosib tomosha qiling.',
@@ -306,6 +308,8 @@ window.I18N = {
   },
   ru: {
     title: 'IQ-тест',
+    gmLive: 'Игроки онлайн', gmLiveN: 'Сейчас онлайн: {n} · вызовите', gmLiveBots: 'Смотрите партии ботов', gmLiveSub: 'Сыграйте с игроком онлайн',
+    lvLeadG: 'Те, у кого приложение открыто прямо сейчас. Нажмите ⚔️ «Вызвать»: если он примет, партия «{g}» начнётся здесь же.',
     lvTitle: 'Онлайн', lvCardSub: 'Игроки онлайн и партии ботов', lvCardN: 'Сейчас онлайн: {n} · вызовите на игру', lvCardNone: 'Сейчас никого нет · смотрите партии 🤖 ботов',
     lvNeedTg: 'Раздел «Онлайн» работает, когда приложение открыто в Telegram.', lvLead: 'Те, у кого приложение открыто прямо сейчас. Выберите игрока и игру: если он примет вызов, партия начнётся здесь же.',
     lvOnline: 'Сейчас онлайн', lvBots: 'Боты играют', lvBotsSub: 'Настоящие партии 🤖 ботов друг против друга. Нажмите, чтобы смотреть.',
