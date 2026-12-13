@@ -1113,7 +1113,7 @@
   function ckFromServer(v) {
     const over = v.status !== 'over' ? null : v.result === null ? 'cancel' : v.result === 0 ? 'draw' : v.result === v.me ? 'win' : 'lose';
     return { online: true, id: v.id, version: v.version, me: v.me, b: v.board, turn: v.turn, last: v.last, plies: v.plies,
-      status: v.status, over, reason: v.reason, opp: v.opp, left: v.left, leftAt: Date.now(), ranked: v.ranked, creator: v.creator, open: v.open, tourney: tnAdopt(v),
+      status: v.status, over, reason: v.reason, opp: v.opp, left: v.left, leftAt: Date.now(), ranked: v.ranked, creator: v.creator, open: v.open, tourney: tnAdopt(v), bot: !!v.bot,
       sel: null, selId: null, steps: [], busy: false, pieces: v.board.map((p, i) => p ? { id: i, cell: i, v: p } : null).filter(Boolean) };
   }
   function ckOpen(v) {   // show a game the server sent
@@ -1592,7 +1592,7 @@
   function csFromServer(v) {
     const over = v.status !== 'over' ? null : v.result === null ? 'cancel' : v.result === 0 ? 'draw' : v.result === v.me ? 'win' : 'lose';
     return { online: true, id: v.id, version: v.version, me: v.me, s: v.board, last: v.last, plies: v.plies,
-      status: v.status, over, reason: v.reason, opp: v.opp, left: v.left, clocks: v.clocks || null, leftAt: Date.now(), ranked: v.ranked, creator: v.creator, open: v.open, tourney: tnAdopt(v),
+      status: v.status, over, reason: v.reason, opp: v.opp, left: v.left, clocks: v.clocks || null, leftAt: Date.now(), ranked: v.ranked, creator: v.creator, open: v.open, tourney: tnAdopt(v), bot: !!v.bot,
       sel: null, promo: null, busy: false, pieces: csPiecesOf(v.board.b) };
   }
   function csOpen(v) {
@@ -2450,6 +2450,8 @@
     if (fresh) { haptic('impactOccurred', 'light'); chatRender(); }
   }
   function chatCtx() {
+    return null;   // text chat removed (voice in 1-on-1 games instead); kept so old tournament code paths stay simple
+    // eslint-disable-next-line no-unreachable
     if (!S.tnId || !S.tn || !TN_ON.includes(S.tn.status) || !S.tn.member) return null;
     if (S.screen === 'tn') return { ch: 'room' };
     const G = S.screen === 'ck' ? S.ck : S.screen === 'cs' ? S.cs : S.screen === 'xo' ? S.xo : null;
@@ -2762,9 +2764,10 @@
   function render() {
     if (S.tour && S.tour.screen !== S.screen) tourClose(false);
     if (tg && tg.BackButton) { if (S.screen === 'menu' || S.screen === 'onboard') tg.BackButton.hide(); else tg.BackButton.show(); }
-    ({ onboard: renderOnboard, profile: renderProfile, menu: renderMenu, daily: renderDaily, live: renderLive, lwatch: renderLiveWatch, intro: renderIntro, test: renderTest, result: renderResult, review: renderReview, about: renderAbout, board: renderBoard, ck: renderCk, drill: renderDrill, cs: renderCs, xo: renderXo, games: renderGames, tn: renderTn, watch: renderWatch })[S.screen]();
+    ({ onboard: renderOnboard, profile: renderProfile, menu: renderMenu, mic: renderMic, daily: renderDaily, live: renderLive, lwatch: renderLiveWatch, intro: renderIntro, test: renderTest, result: renderResult, review: renderReview, about: renderAbout, board: renderBoard, ck: renderCk, drill: renderDrill, cs: renderCs, xo: renderXo, games: renderGames, tn: renderTn, watch: renderWatch })[S.screen]();
     bottomNav();
     chatRender();
+    voiceSync();
     window.scrollTo(0, 0);
     tourHook();
   }
@@ -3046,6 +3049,273 @@
     const link = CONFIG.APP_LINK, text = t('lvInviteText');
     const url = 'https://t.me/share/url?url=' + encodeURIComponent(link) + '&text=' + encodeURIComponent(text);
     if (tg && tg.openTelegramLink) tg.openTelegramLink(url); else window.open(url, '_blank');
+  }
+
+  /* ---------------- Voice in 1-on-1 games ----------------
+     In a game against a person (duel or tournament game) each player can switch their microphone on and the
+     opponent's sound on or off. The two phones connect directly (WebRTC). The server only passes the set-up
+     messages between the two players of that game; no sound goes through it. The mic is off until the player
+     taps it, and the voice ends when the game ends or the player leaves the game screen.
+     White makes the offer, black answers; each offer carries a session id so a stale answer is ignored. */
+  const VOICE_ICE = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }];
+  const V = { gid: null, side: 0, since: 0, pc: null, sid: null, stream: null, mic: false, oppMic: false, mute: false,
+    state: 'idle', tries: 0, busy: false, needTap: false, startedAt: 0, hinted: false };
+  const vGame = () => {
+    const G = S.screen === 'ck' ? S.ck : S.screen === 'cs' ? S.cs : S.screen === 'xo' ? S.xo : null;
+    return G && G.online && !G.over && G.status === 'active' && !G.bot && G.opp && initData ? G : null;
+  };
+  const vRid = () => Math.random().toString(36).slice(2, 10).padEnd(8, '0');
+  const vSleep = ms => new Promise(x => setTimeout(x, ms));
+  function vAudio() {
+    let a = document.getElementById('vaudio');
+    if (!a) { a = document.createElement('audio'); a.id = 'vaudio'; a.autoplay = true; a.setAttribute('playsinline', ''); document.body.appendChild(a); }
+    return a;
+  }
+  function vPlay() {
+    const a = document.getElementById('vaudio');
+    if (!a || !a.srcObject) return;
+    a.muted = V.mute;
+    const p = a.play();
+    if (p && p.then) p.then(() => { if (V.needTap) { V.needTap = false; vbarUpdate(); } }).catch(() => { if (!V.needTap) { V.needTap = true; vbarUpdate(); } });
+  }
+  function vbarHTML() {
+    const link = V.state === 'on' ? t('vcLinked') : V.state === 'connecting' ? t('vcLinking') : V.state === 'fail' ? t('vcFail') : '';
+    return `<button class="vbtn mic${V.mic ? ' on' : ''}" data-act="vmic" aria-pressed="${V.mic}" aria-label="${t(V.mic ? 'vcMicOn' : 'vcMicOff')}"><span class="vic" aria-hidden="true">🎙</span><span>${t(V.mic ? 'vcMicOn' : 'vcMicOff')}</span></button>
+      <button class="vbtn spk${V.mute ? '' : ' on'}" data-act="vmute" aria-pressed="${!V.mute}" aria-label="${t(V.mute ? 'vcSpkOff' : 'vcSpkOn')}"><span class="vic" aria-hidden="true">${V.mute ? '🔇' : '🔊'}</span><span>${t(V.mute ? 'vcSpkOff' : 'vcSpkOn')}</span></button>
+      <span class="vinfo"><span><i class="vdot${V.oppMic ? ' on' : ''}" aria-hidden="true"></i>${t(V.oppMic ? 'vcOppOn' : 'vcOppOff')}</span>${link ? `<small class="vst ${V.state}">${link}</small>` : ''}</span>
+      ${V.needTap ? `<button class="vbtn tap" data-act="vplay">🔊 ${t('vcTapToHear')}</button>` : ''}`;
+  }
+  function vbarUpdate() {
+    let el = document.getElementById('vbar');
+    const show = !!V.gid;
+    document.body.classList.toggle('has-voice', show);
+    if (!show) { if (el) el.remove(); return; }
+    if (!el) {
+      el = document.createElement('div'); el.id = 'vbar'; el.setAttribute('role', 'group'); el.setAttribute('aria-label', t('vcTitle'));
+      // the bar sits outside #app (it survives the game screen redrawing), so it has its own click handler
+      el.addEventListener('click', e => {
+        const b = e.target.closest('[data-act]'); if (!b) return;
+        if (b.dataset.act === 'vmic') vMicToggle(); else if (b.dataset.act === 'vmute') vMuteToggle(); else if (b.dataset.act === 'vplay') vPlay();
+      });
+      document.body.appendChild(el);
+    }
+    el.innerHTML = vbarHTML();
+  }
+  // Called after every render: starts voice for the game on screen, stops it when there is none.
+  function voiceSync() {
+    const G = vGame();
+    if (!G) { if (V.gid) voiceStop(); return; }
+    if (V.gid !== G.id) { voiceStop(); V.gid = G.id; vbarUpdate(); vLoop(G.id); }
+    else vbarUpdate();
+  }
+  function vStopStream() { if (V.stream) { V.stream.getTracks().forEach(x => x.stop()); V.stream = null; } }
+  function vClosePc() { if (V.pc) { try { V.pc.close(); } catch (e) { } V.pc = null; } }
+  function voiceStop() {
+    const gid = V.gid;
+    if (gid) {
+      if (V.pc) api('voice_send', { id: gid, kind: 'bye', sid: V.sid || '' }).catch(() => { });
+      if (V.mic) api('voice_send', { id: gid, kind: 'mic', on: false }).catch(() => { });
+    }
+    vClosePc(); vStopStream();
+    const a = document.getElementById('vaudio'); if (a) a.srcObject = null;
+    Object.assign(V, { gid: null, side: 0, since: 0, sid: null, mic: false, oppMic: false, state: 'idle', tries: 0, busy: false, needTap: false });
+    vbarUpdate();
+  }
+  function vGathered(pc) {
+    return new Promise(done => {
+      if (pc.iceGatheringState === 'complete') return done();
+      const t0 = setTimeout(done, 2500);
+      pc.addEventListener('icegatheringstatechange', () => { if (pc.iceGatheringState === 'complete') { clearTimeout(t0); done(); } });
+    });
+  }
+  function vNewPc() {
+    const pc = new RTCPeerConnection({ iceServers: VOICE_ICE });
+    V.pc = pc;
+    pc.ontrack = e => { const a = vAudio(); a.srcObject = (e.streams && e.streams[0]) || new MediaStream([e.track]); vPlay(); };
+    const onState = () => {
+      if (V.pc !== pc) return;
+      const s = pc.connectionState || pc.iceConnectionState;
+      if (s === 'connected' || s === 'completed') { if (V.state !== 'on') { V.state = 'on'; V.tries = 0; vPlay(); } }
+      else if (s === 'failed') {
+        V.state = 'fail';
+        if (V.side === 1 && V.tries < 3) setTimeout(() => { if (V.pc === pc) vOffer(); }, 1000);
+      } else if (s === 'disconnected' || s === 'checking' || s === 'connecting') { if (V.state !== 'connecting') V.state = 'connecting'; }
+      vbarUpdate();
+    };
+    pc.onconnectionstatechange = onState;
+    pc.oniceconnectionstatechange = onState;
+    return pc;
+  }
+  async function vSetTrack(pc) {
+    const tr = pc && pc.getTransceivers()[0];
+    if (!tr) return;
+    try { await tr.sender.replaceTrack(V.stream ? V.stream.getAudioTracks()[0] : null); } catch (e) { }
+  }
+  async function vOffer() {
+    if (V.busy || !V.gid) return;
+    V.busy = true;
+    const gid = V.gid;
+    try {
+      vClosePc();
+      const pc = vNewPc();
+      pc.addTransceiver('audio', { direction: 'sendrecv' });
+      await vSetTrack(pc);
+      V.sid = vRid(); V.tries++; V.state = 'connecting'; V.startedAt = Date.now(); vbarUpdate();
+      await pc.setLocalDescription(await pc.createOffer());
+      await vGathered(pc);
+      if (V.pc === pc && V.gid === gid) await api('voice_send', { id: gid, kind: 'offer', sid: V.sid, sdp: pc.localDescription.sdp });
+    } catch (e) { if (V.gid === gid) { V.state = 'fail'; vbarUpdate(); } }
+    V.busy = false;
+  }
+  async function vAnswer(d) {
+    const gid = V.gid;
+    vClosePc();
+    const pc = vNewPc();
+    V.sid = d.sid; V.state = 'connecting'; V.startedAt = Date.now(); vbarUpdate();
+    await pc.setRemoteDescription({ type: 'offer', sdp: d.sdp });
+    const tr = pc.getTransceivers()[0];
+    if (tr) { try { tr.direction = 'sendrecv'; } catch (e) { } }
+    await vSetTrack(pc);
+    await pc.setLocalDescription(await pc.createAnswer());
+    await vGathered(pc);
+    if (V.pc === pc && V.gid === gid) await api('voice_send', { id: gid, kind: 'answer', sid: d.sid, sdp: pc.localDescription.sdp });
+  }
+  async function vMsgs(list) {
+    // only the newest offer / answer of a batch matters (an old one may be from before a reload)
+    const lastOf = k => { for (let i = list.length - 1; i >= 0; i--) if (list[i].kind === k) return list[i]; return null; };
+    const off = lastOf('offer'), ans = lastOf('answer'), bye = lastOf('bye');
+    if (bye && (!off || bye.id > off.id) && (!ans || bye.id > ans.id)) { vClosePc(); V.state = V.mic || V.oppMic ? 'connecting' : 'idle'; vbarUpdate(); return; }
+    if (off && V.side === -1) { try { await vAnswer(off.data || {}); } catch (e) { V.state = 'fail'; vbarUpdate(); } }
+    if (ans && V.side === 1 && V.pc && (ans.data || {}).sid === V.sid && V.pc.signalingState === 'have-local-offer') {
+      try { await V.pc.setRemoteDescription({ type: 'answer', sdp: ans.data.sdp }); } catch (e) { V.state = 'fail'; vbarUpdate(); }
+    }
+  }
+  // White starts (or restarts) the connection once either microphone is on.
+  async function vEnsure() {
+    if (!(V.mic || V.oppMic) || V.side !== 1 || V.busy) return;
+    const stuck = V.pc && V.state === 'connecting' && Date.now() - V.startedAt > 15000;
+    if (!V.pc || stuck || (V.state === 'fail' && V.tries < 3)) { if (stuck && V.tries >= 3) { V.state = 'fail'; vbarUpdate(); return; } await vOffer(); }
+  }
+  async function vLoop(gid) {
+    let fails = 0;
+    while (V.gid === gid) {
+      try {
+        const r = await api('voice_poll', { id: gid, since: V.since });
+        if (V.gid !== gid) break;
+        fails = 0;
+        V.side = r.side;
+        if (!r.active) { voiceStop(); break; }
+        const opp = !!r.oppMic;
+        if (opp !== V.oppMic) {
+          V.oppMic = opp;
+          if (opp && !V.mic) toast(t('vcOppStarted', { n: (vGame() && vGame().opp && vGame().opp.name) || '—' }));
+          if (!opp && !V.mic && V.side === 1) { vClosePc(); V.state = 'idle'; }
+          vbarUpdate();
+        }
+        V.since = Math.max(V.since, r.last || 0);
+        if (r.msgs && r.msgs.length) await vMsgs(r.msgs);
+        await vEnsure();
+      } catch (e) {
+        if (e && (e.code === 'gone' || e.code === 'not_player' || e.code === 'bot')) { if (V.gid === gid) voiceStop(); break; }
+        if (++fails > 20) break;
+      }
+      await vSleep(V.state === 'connecting' ? 1200 : 2500);
+    }
+  }
+  async function vMicToggle() {
+    if (!V.gid) return;
+    if (!V.mic) {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.RTCPeerConnection) { toast(t('vcNoMic')); return; }
+      try { V.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
+      catch (e) { toast(t('vcDenied')); return; }
+      if (!V.gid) { vStopStream(); return; }
+      V.mic = true;
+      if (!V.hinted) { V.hinted = true; toast(t('vcHint')); }
+    } else { V.mic = false; vStopStream(); }
+    await vSetTrack(V.pc);
+    haptic('impactOccurred', 'light');
+    vbarUpdate(); vPlay();
+    api('voice_send', { id: V.gid, kind: 'mic', on: V.mic }).catch(() => { });
+    vEnsure();
+  }
+  function vMuteToggle() {
+    V.mute = !V.mute;
+    const a = document.getElementById('vaudio'); if (a) a.muted = V.mute;
+    vbarUpdate(); vPlay();
+  }
+
+  /* ---------------- Microphone check (before voice chat is built) ----------------
+     Opened with t.me/IQvsAIbot?startapp=go_mic. Shows whether this phone's Telegram lets a Mini App use the
+     microphone, and whether a direct (peer-to-peer) voice connection could be set up from this network.
+     Nothing is recorded or sent anywhere: the sound only moves the level bar. */
+  const MIC = {
+    uz: { title: 'Mikrofon sinovi', lead: 'O\'yinlarda ovozli suhbat qo\'shishdan oldin telefoningizda ishlashini tekshiramiz. Ovoz yozilmaydi va hech qayerga yuborilmaydi.', go: '🎙 Sinovni boshlash', again: 'Yana sinash',
+      api: 'Brauzerda mikrofon funksiyasi', perm: 'Mikrofonga ruxsat', level: 'Ovoz darajasi (gapiring)', rtc: 'To\'g\'ridan-to\'g\'ri ulanish (WebRTC)', net: 'Tarmoq manzili (STUN)',
+      yes: 'bor', no: 'yo\'q', ok: 'ishlaydi', fail: 'ishlamadi', heard: 'ovoz eshitildi', silent: 'ovoz eshitilmadi', shot: 'Shu ekranning skrinshotini menga yuboring.' },
+    ru: { title: 'Проверка микрофона', lead: 'Перед добавлением голосового чата в игры проверим, работает ли он на вашем телефоне. Звук не записывается и никуда не отправляется.', go: '🎙 Начать проверку', again: 'Проверить ещё раз',
+      api: 'Функция микрофона в браузере', perm: 'Доступ к микрофону', level: 'Уровень звука (говорите)', rtc: 'Прямое соединение (WebRTC)', net: 'Сетевой адрес (STUN)',
+      yes: 'есть', no: 'нет', ok: 'работает', fail: 'не работает', heard: 'звук слышен', silent: 'звука нет', shot: 'Пришлите мне скриншот этого экрана.' }
+  };
+  function renderMic() {
+    const M = MIC[S.lang] || MIC.uz, R = S.micRes;
+    const row = (k, v, good) => `<li class="mcrow ${good === true ? 'good' : good === false ? 'bad' : ''}"><span>${esc(k)}</span><b>${esc(v)}</b></li>`;
+    const info = `${tg ? 'Telegram ' + esc(tg.platform || '?') + ' ' + esc(tg.version || '?') : 'Browser'} · ${esc((navigator.userAgent.match(/(iPhone OS|Android) [\d_.]+/) || ['?'])[0])}`;
+    app.innerHTML = `${top('🎙 ' + M.title)}<p class="lead">${M.lead}</p>
+      ${R ? `<ul class="mclist">${R.map(x => row(x[0], x[1], x[2])).join('')}</ul>
+        <div class="mcmeter" aria-hidden="true"><i id="mcbar"></i></div>
+        <p class="muted small">${info}</p><p class="note">${M.shot}</p>` : ''}
+      <div class="actions"><button class="btn primary" data-act="mictest" ${S.micBusy ? 'disabled' : ''}>${R ? M.again : M.go}</button><button class="btn" data-act="menu">${t('menu')}</button></div>`;
+  }
+  async function micTest() {
+    if (S.micBusy) return;
+    const M = MIC[S.lang] || MIC.uz, R = [];
+    S.micBusy = true; S.micRes = R;
+    const show = () => { if (S.screen === 'mic') renderMic(); };
+    const md = navigator.mediaDevices;
+    R.push([M.api, md && md.getUserMedia ? M.yes : M.no, !!(md && md.getUserMedia)]); show();
+    let stream = null;
+    if (md && md.getUserMedia) {
+      try { stream = await md.getUserMedia({ audio: true }); R.push([M.perm, M.ok, true]); }
+      catch (e) { R.push([M.perm, M.fail + ': ' + (e && (e.name || e.message) || '?'), false]); }
+      show();
+    }
+    if (stream) {
+      let peak = 0;
+      try {
+        const AC = window.AudioContext || window.webkitAudioContext, ac = new AC(), an = ac.createAnalyser();
+        ac.createMediaStreamSource(stream).connect(an); an.fftSize = 512;
+        const buf = new Uint8Array(an.fftSize), end = Date.now() + 5000;
+        R.push([M.level, '…', null]); show();
+        await new Promise(done => {
+          const step = () => {
+            an.getByteTimeDomainData(buf);
+            let m = 0; for (const v of buf) m = Math.max(m, Math.abs(v - 128));
+            peak = Math.max(peak, m);
+            const bar = document.getElementById('mcbar'); if (bar) bar.style.width = Math.min(100, m * 1.6) + '%';
+            if (Date.now() < end) requestAnimationFrame(step); else done();
+          };
+          step();
+        });
+        ac.close();
+      } catch (e) { }
+      R[R.length - 1] = [M.level, peak > 6 ? M.heard + ' (' + peak + ')' : M.silent + ' (' + peak + ')', peak > 6];
+      stream.getTracks().forEach(x => x.stop());
+      show();
+    }
+    if (window.RTCPeerConnection) {
+      const types = new Set();
+      try {
+        const pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
+        pc.createDataChannel('t');
+        pc.onicecandidate = e => { if (e.candidate && e.candidate.candidate) { const m = e.candidate.candidate.match(/ typ (\w+)/); if (m) types.add(m[1]); } };
+        await pc.setLocalDescription(await pc.createOffer());
+        await new Promise(x => setTimeout(x, 3000));
+        pc.close();
+        R.push([M.rtc, M.yes, true]);
+        R.push([M.net, types.size ? [...types].join(', ') : M.fail, types.has('srflx')]);
+      } catch (e) { R.push([M.rtc, M.fail + ': ' + (e && (e.name || e.message) || '?'), false]); }
+    } else R.push([M.rtc, M.no, false]);
+    S.micBusy = false; show();
   }
 
   /* ---------------- Daily challenge ---------------- */
@@ -3689,6 +3959,7 @@
       case 'tnagain': { const k = S.tn ? tnK(S.tn.game) : 'ck'; tnClear(); S[k + 'Tab'] = 'tn'; S[k] = null; S[k + 'Lobby'] = null; go(k); break; }
       case 'share': share(); break;
       case 'daily': dailyOpen(); break;
+      case 'mictest': micTest(); break;
       case 'live': S.lvGame = null; liveOpen(); break;
       case 'glive': S.lvGame = LIVE_GAMES.includes(b.dataset.g) ? b.dataset.g : null; liveOpen(); break;
       case 'lvpick': livePick(b.dataset.p, b.dataset.n); break;
@@ -3774,6 +4045,7 @@
     else if (g === 'cs') { S.csTab = 'bot'; go('cs'); }
     else if (g === 'games') go('games');
     else if (g === 'daily') dailyOpen();
+    else if (g === 'mic') go('mic');
     else if (g === 'profile') go(initData ? 'profile' : 'menu');
     else if (g === 'geo') { const h = document.getElementById('sec-geo'); if (h) h.scrollIntoView({ block: 'start' }); }
     else return false;
