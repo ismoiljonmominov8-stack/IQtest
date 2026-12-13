@@ -341,8 +341,8 @@
     const pill = (cls, act, extra, icon, title, meta) => navCard('pill ' + cls, act, extra, icon, title, meta);
     app.innerHTML = `
       <header class="top home"><span class="brand"><span class="brand-pet" aria-hidden="true"></span><b>Genius Games</b></span><div class="hctl">${langSwitch()}${themeBtn()}</div></header>
-      <h1 class="big">${t('title')}</h1>
-      <p class="lead">${t('lead')}</p>
+      ${S.pf && initData ? hubHTML() : `<h1 class="big">${t('title')}</h1>
+      <p class="lead">${t('lead')}</p>`}
       ${dailyCardHTML()}
       <button class="hero2" data-act="intro" data-m="full">
         <span class="hic">${ICON.full}</span>
@@ -368,6 +368,7 @@
         ${pill('c-drill', 'drill', '', 'drill', t('practice'), t('practiceMeta'))}
       </div>
       <footer class="foot"><span class="muted small">${t('disclaimer')}</span></footer>`;
+    if (S.pf && initData) { stageBind(); achvLoad(); if (!S.pfStats || Date.now() - S.pfStats.at > 60000) pfLoadStats(); }
   }
   // Practice: pick a question type.
   function renderDrill() {
@@ -2595,40 +2596,170 @@
     modes.forEach((m, i) => { S.pfStats[m] = res[i]; });
     S.pfStats.ck = res[5]; S.pfStats.cs = res[6];
     S.pfStatsBusy = false;
-    if (S.screen === 'profile') render();
+    if (S.screen === 'profile' || S.screen === 'ach') render();
+    else if (S.screen === 'menu') { const h = document.getElementById('hub'); if (h) { h.outerHTML = hubHTML(); stageBind(); } }
   }
   function pfRowsHTML() {
     const P = S.pfStats;
     if (!P) return `<div class="loading small">…</div>`;
-    const row = (act, m, icon, label, val, rank) => `<button class="pfr" data-act="${act}" data-m="${m}"><span class="pfi">${ICON[icon]}</span><span class="pfl">${label}</span><span class="pfv">${val}</span><span class="pfk">${rank}</span></button>`;
+    const row = (act, m, icon, label, val, rank) => `<button class="pfr pi-${m}" data-act="${act}" data-m="${m}"><span class="pfi">${ICON[icon]}</span><span class="pfl">${label}</span><span class="pfv">${val}</span><span class="pfk">${rank}</span></button>`;
     const none = `<span class="muted">${t('pfNoResult')}</span>`;
     const iqRow = m => { const B = P[m], me = B && B.me; return row('pfboard', m, m, t(m), me ? 'IQ ' + computeIQ(me.raw, m, B.hist).iq : none, me ? `#${me.rank} / ${B.total}` : ''); };
     const qRow = m => { const B = P[m], me = B && B.me; return row('pfboard', m, m, t(m), me ? me.raw + '/15' : none, me ? `#${me.rank} / ${B.total}` : ''); };
     const gRow = k => { const B = P[k], me = B && B.me; return row('pfgame', k, k, t(k), me ? me.rating + ' ' + t('pfPts') : none, me ? `#${me.rank} / ${B.total}` : ''); };
-    return `<div class="pfres">${iqRow('full')}${iqRow('quick')}${qRow('geo')}${qRow('flag')}${qRow('map')}${gRow('ck')}${gRow('cs')}</div>
+    return `<div class="pfres grid2">${iqRow('full')}${iqRow('quick')}${qRow('geo')}${qRow('flag')}${qRow('map')}${gRow('ck')}${gRow('cs')}</div>
       <p class="muted small">${t('pfResNote')}</p>`;
+  }
+  /* ---------------- Character stage, level and badges ----------------
+     The player's character stands on a lit podium that tilts with the phone (or a finger) and sways gently on its
+     own. Level and badges are worked out here from counts the server sends (pf_achv): tests, daily days and
+     streaks, wins against people, tournaments. The best IQ comes from the rankings already loaded (pfStats). */
+  const BADGES = [
+    { id: 'test1', ic: '🧠', tier: 'b', v: A => [A.tests, 1] },
+    { id: 'iq110', ic: '🎓', tier: 's', v: (A, iq) => [iq, 110] },
+    { id: 'iq130', ic: '💎', tier: 'g', v: (A, iq) => [iq, 130] },
+    { id: 'day1', ic: '📅', tier: 'b', v: A => [A.dDays, 1] },
+    { id: 'str3', ic: '🔥', tier: 's', v: A => [A.dBest, 3] },
+    { id: 'str7', ic: '☄️', tier: 'g', v: A => [A.dBest, 7] },
+    { id: 'day30', ic: '🗓️', tier: 'g', v: A => [A.dDays, 30] },
+    { id: 'perfect', ic: '💯', tier: 'g', v: A => [A.dPerfect, 1] },
+    { id: 'ckwin', ic: '♟️', tier: 'b', v: A => [(A.winsBy || {}).ck, 1] },
+    { id: 'cswin', ic: '♞', tier: 's', v: A => [(A.winsBy || {}).cs, 1] },
+    { id: 'xo5', ic: '⭕', tier: 's', v: A => [(A.winsBy || {}).xo, 5] },
+    { id: 'duel10', ic: '⚔️', tier: 'g', v: A => [A.wins, 10] },
+    { id: 'tn1', ic: '🏟️', tier: 'b', v: A => [A.tPlayed, 1] },
+    { id: 'tnwin', ic: '👑', tier: 'g', v: A => [A.tWon, 1] },
+    { id: 'geo13', ic: '🌍', tier: 's', v: A => [(A.best || {}).geo, 13] },
+    { id: 'flag13', ic: '🚩', tier: 's', v: A => [(A.best || {}).flag, 13] },
+    { id: 'map13', ic: '🗺️', tier: 's', v: A => [(A.best || {}).map, 13] }
+  ];
+  function bestIQ() {
+    const P = S.pfStats; if (!P) return 0;
+    let best = 0;
+    for (const m of ['full', 'quick']) { const B = P[m]; if (B && B.me) best = Math.max(best, computeIQ(B.me.raw, m, B.hist).iq || 0); }
+    return best;
+  }
+  // [{...badge, cur, goal, done}] and the level from experience points
+  function achvState() {
+    const A = S.achv; if (!A) return null;
+    const iq = bestIQ();
+    const list = BADGES.map(b => { const [c, g] = b.v(A, iq); const cur = Math.max(0, c | 0); return { ...b, cur: Math.min(cur, g), goal: g, done: cur >= g }; });
+    const got = list.filter(x => x.done).length;
+    const xp = (A.tests | 0) * 20 + (A.dDays | 0) * 30 + (A.games | 0) * 10 + (A.wins | 0) * 25 + (A.tPlayed | 0) * 30 + (A.tWon | 0) * 100 + got * 50;
+    let lv = 1; while (50 * lv * (lv + 1) <= xp) lv++;          // level n from 50·(n-1)·n XP
+    const from = 50 * (lv - 1) * lv, to = 50 * lv * (lv + 1);
+    return { list, got, total: list.length, xp, lv, from, to, pct: Math.round(100 * (xp - from) / (to - from)), streak: A.dCur | 0, wins: A.wins | 0, iq };
+  }
+  async function achvLoad() {
+    if (!initData || S.achvBusy || (S.achv && Date.now() - S.achvAt < 60000)) return;
+    S.achvBusy = true;
+    try { const r = await api('pf_achv', { lang: S.lang }); S.achv = r.achv || {}; S.achvAt = Date.now(); } catch (e) { }
+    S.achvBusy = false;
+    if (S.screen === 'menu') { const h = document.getElementById('hub'); if (h) h.outerHTML = hubHTML(); stageBind(); }
+    else if (S.screen === 'profile' || S.screen === 'ach') render();
+  }
+  function stageHTML(av, size) {
+    return `<div class="stage ${size}" data-stage aria-hidden="true"><div class="st3d">
+      <i class="st-glow"></i><i class="st-rays"></i>
+      <i class="st-pod"><i class="st-side"></i><i class="st-top"></i><i class="st-ring"></i></i>
+      <i class="st-shadow"></i>
+      <img class="st-char" src="${avSrc(av)}" alt="">
+      <i class="st-spk p1">✦</i><i class="st-spk p2">✦</i><i class="st-spk p3">✧</i>
+    </div></div>`;
+  }
+  // tilt: Telegram's gyroscope where it is offered, else the browser's, plus dragging with a finger
+  let tiltOn = false;
+  function stageBind() {
+    const els = [...document.querySelectorAll('[data-stage]')];
+    if (!els.length) return;
+    const set = (rx, ry) => els.forEach(el => { el.style.setProperty('--rx', rx.toFixed(1) + 'deg'); el.style.setProperty('--ry', ry.toFixed(1) + 'deg'); el.classList.add('live'); });
+    els.forEach(el => {
+      el.onpointermove = e => { const r = el.getBoundingClientRect(); set(-((e.clientY - r.top) / r.height - .5) * 18, ((e.clientX - r.left) / r.width - .5) * 26); };
+      el.onpointerleave = () => els.forEach(x => x.classList.remove('live'));
+    });
+    if (tiltOn) return;
+    tiltOn = true;
+    const onTilt = (beta, gamma) => {
+      const list = document.querySelectorAll('[data-stage]'); if (!list.length) return;
+      const rx = Math.max(-12, Math.min(12, (beta - 45) * .35)), ry = Math.max(-18, Math.min(18, gamma * .6));
+      list.forEach(el => { el.style.setProperty('--rx', (-rx).toFixed(1) + 'deg'); el.style.setProperty('--ry', ry.toFixed(1) + 'deg'); el.classList.add('live'); });
+    };
+    const DO = tg && tg.DeviceOrientation;
+    if (DO && tg.isVersionAtLeast && tg.isVersionAtLeast('8.0')) {
+      try { DO.start({ refresh_rate: 50 }); tg.onEvent('deviceOrientationChanged', () => onTilt((DO.beta || 0) * 180 / Math.PI, (DO.gamma || 0) * 180 / Math.PI)); } catch (e) { }
+    } else window.addEventListener('deviceorientation', e => { if (e.beta != null) onTilt(e.beta, e.gamma || 0); });
+  }
+  function hubHTML() {
+    const pf = S.pf; if (!pf) return '';
+    const A = achvState();
+    const chip = (ic, v, k) => `<span class="hchip"><b>${ic} ${v}</b><small>${k}</small></span>`;
+    return `<button class="hub" id="hub" data-act="profile">
+      ${stageHTML(pf.avatar, 'sm')}
+      <span class="hubtx">
+        <span class="hubhi">${t('hubHi')}</span>
+        <b class="hubname">${esc(pf.nick)}</b>
+        <span class="lvrow"><span class="lvpill">${t('lvl', { n: A ? A.lv : '…' })}</span><span class="xpbar"><i style="width:${A ? A.pct : 0}%"></i></span></span>
+        <span class="hchips">${chip('🔥', A ? A.streak : '–', t('hubStreak'))}${chip('🏅', A ? A.got + '/' + A.total : '–', t('hubBadges'))}${chip('⚔️', A ? A.wins : '–', t('hubWins'))}</span>
+      </span></button>`;
+  }
+  // the professional "achievements" entry: progress ring + next badge
+  function achBtnHTML(A) {
+    const next = A && A.list.filter(x => !x.done).sort((a, b) => b.cur / b.goal - a.cur / a.goal)[0];
+    const pct = A ? Math.round(100 * A.got / A.total) : 0;
+    return `<button class="achbtn" data-act="ach">
+      <span class="achring" style="--p:${pct}"><b>${A ? A.got : '–'}</b><small>/${A ? A.total : '–'}</small></span>
+      <span class="achtx"><b>${t('achTitle')}</b><small>${next ? t('achNext', { b: next.ic + ' ' + t('bd_' + next.id), c: next.cur, g: next.goal }) : A ? t('achAll') : '…'}</small></span>
+      <span class="dgo">${ICON.go}</span></button>`;
+  }
+  function badgeHTML(b) {
+    return `<li class="bdg t-${b.tier}${b.done ? ' done' : ''}"><span class="medal"><span class="mic">${b.ic}</span>${b.done ? '<i class="mok">✓</i>' : ''}</span>
+      <b>${t('bd_' + b.id)}</b><small>${t('bdd_' + b.id, { g: b.goal })}</small>
+      ${b.done ? `<span class="bdone">${t('achGot')}</span>` : `<span class="bprog"><i style="width:${Math.round(100 * b.cur / b.goal)}%"></i></span><span class="bnum">${b.cur} / ${b.goal}</span>`}</li>`;
+  }
+  function renderAch() {
+    const A = achvState();
+    if (!A) { app.innerHTML = `${top('🏅 ' + t('achTitle'))}<div class="loading">…</div>`; achvLoad(); return; }
+    const L = A.list.slice().sort((a, b) => (b.done - a.done) || (b.cur / b.goal - a.cur / a.goal));
+    app.innerHTML = `${top('🏅 ' + t('achTitle'))}
+      <div class="achhead"><span class="achring big" style="--p:${Math.round(100 * A.got / A.total)}"><b>${A.got}</b><small>/${A.total}</small></span>
+        <span class="achtx"><b>${t('lvl', { n: A.lv })} · ${A.xp} XP</b><span class="xpbar wide"><i style="width:${A.pct}%"></i></span><small>${t('xpNext', { n: A.to - A.xp })}</small></span></div>
+      <ul class="bgrid">${L.map(badgeHTML).join('')}</ul>
+      <p class="muted small">${t('achNote')}</p>`;
+    if (!S.pfStats || Date.now() - S.pfStats.at > 60000) pfLoadStats();
   }
   function renderProfile() {
     if (!initData) { app.innerHTML = `${top(t('pfTitle'))}<div class="ckempty">${t('ckNeedTg')}</div>`; return; }
     if (!S.pf) {
       if (S.pfState === 'ok') { S.screen = 'onboard'; renderOnboard(); return; }
-      app.innerHTML = `${top(t('pfTitle'))}${S.pfState === 'err' ? `<div class="ckempty">${t('pfOffline')}</div><div class="actions"><button class="btn primary" data-act="pfretry">${t('retry')}</button></div>` : '<div class="loading small">…</div>'}`;
+      app.innerHTML = `${top(t('pfTitle'))}${S.pfState === 'err' ? `<div class="ckempty">${t('pfOffline')}</div><div class="actions"><button class="btn primary" data-act="pfretry">${t('retry')}</button></div>` : '<div class="loading">…</div>'}`;
       if (S.pfState === 'idle') pfLoad().then(() => { if (S.screen === 'profile') render(); });
       return;
     }
+    const A = achvState();
+    const stat = (ic, v, k) => `<span class="pstat"><b>${ic} ${v}</b><small>${k}</small></span>`;
     const E = S.pfEdit || (S.pfEdit = { nick: S.pf.nick, av: S.pf.avatar });
     app.innerHTML = `${top(t('pfTitle'))}
-      <div class="pfhead"><img class="pfav" src="${avSrc(S.pf.avatar)}" alt=""><div class="pfname"><b>${esc(S.pf.nick)}</b><span class="muted small">${t('pfNote')}</span></div></div>
+      <section class="pfhero">
+        ${stageHTML(S.pfEditing ? E.av : S.pf.avatar, 'lg')}
+        <b class="pfnick">${esc(S.pf.nick)}</b>
+        <span class="lvrow center"><span class="lvpill">${t('lvl', { n: A ? A.lv : '…' })}</span><span class="xpbar"><i style="width:${A ? A.pct : 0}%"></i></span><small class="xpt">${A ? A.xp + ' / ' + A.to + ' XP' : ''}</small></span>
+        <div class="pstats">${stat('🔥', A ? A.streak : '–', t('pfStreakShort'))}${stat('⚔️', A ? A.wins : '–', t('hubWins'))}${stat('🧠', A && A.iq ? A.iq : '–', t('pfBestIq'))}${stat('🏟️', S.achv ? S.achv.tPlayed | 0 : '–', t('pfTourneys'))}</div>
+      </section>
+      ${achBtnHTML(A)}
       <h2 class="sec">${t('pfResults')}</h2>
       ${pfRowsHTML()}
-      <h2 class="sec">${t('pfEdit')}</h2>
-      <label class="obl" for="pfName">${t('obName')}</label>
-      <input id="pfName" class="obin" maxlength="24" autocomplete="off" value="${esc(E.nick)}">
-      <label class="obl">${t('obChar')}</label>
-      ${avGrid('pfav', E.av)}
-      <button class="btn primary wide" data-act="pfsave"${S.pfSaving ? ' disabled' : ''}>${t(S.pfSaving ? 'obSaving' : 'pfSave')}</button>
+      ${S.pfEditing ? `<section class="pfedit"><h2 class="sec">${t('pfEdit')}</h2>
+        <label class="obl" for="pfName">${t('obName')}</label>
+        <input id="pfName" class="obin" maxlength="24" autocomplete="off" value="${esc(E.nick)}">
+        <label class="obl">${t('obChar')}</label>
+        ${avGrid('pfav', E.av)}
+        <button class="btn primary wide" data-act="pfsave"${S.pfSaving ? ' disabled' : ''}>${t(S.pfSaving ? 'obSaving' : 'pfSave')}</button>
+        <button class="btn ghost wide" data-act="pfeditx">${t('lvCancel')}</button></section>`
+        : `<button class="btn wide pfeditbtn" data-act="pfedit">✏️ ${t('pfEditBtn')}</button>`}
       <button class="btn ghost wide pftour" data-act="tourreset">❓ ${t('tourReplay')}</button>`;
+    stageBind();
     if (!S.pfStats || Date.now() - S.pfStats.at > 60000) pfLoadStats();
+    achvLoad();
   }
   async function pfSave() {
     const E = S.pfEdit; if (!E || S.pfSaving) return;
@@ -2636,7 +2767,7 @@
     try {
       const r = await api('pf_set', { nick: E.nick.trim(), avatar: E.av, lang: S.lang });
       if (r.error) toast(t('pfErr_' + r.error) !== 'pfErr_' + r.error ? t('pfErr_' + r.error) : t('ckErrNet'));
-      else { S.pf = r.profile; S.pfEdit = null; S.pfStats = null; S.ckBoard = null; S.csBoard = null; S.board = null; toast(t('pfSaved')); haptic('notificationOccurred', 'success'); }
+      else { S.pf = r.profile; S.pfEdit = null; S.pfEditing = false; S.pfStats = null; S.ckBoard = null; S.csBoard = null; S.board = null; toast(t('pfSaved')); haptic('notificationOccurred', 'success'); }
     } catch (e) { toast(t('ckErrNet')); }
     S.pfSaving = false;
     if (S.screen === 'profile') render();
@@ -2764,7 +2895,7 @@
   function render() {
     if (S.tour && S.tour.screen !== S.screen) tourClose(false);
     if (tg && tg.BackButton) { if (S.screen === 'menu' || S.screen === 'onboard') tg.BackButton.hide(); else tg.BackButton.show(); }
-    ({ onboard: renderOnboard, profile: renderProfile, menu: renderMenu, mic: renderMic, daily: renderDaily, live: renderLive, lwatch: renderLiveWatch, intro: renderIntro, test: renderTest, result: renderResult, review: renderReview, about: renderAbout, board: renderBoard, ck: renderCk, drill: renderDrill, cs: renderCs, xo: renderXo, games: renderGames, tn: renderTn, watch: renderWatch })[S.screen]();
+    ({ onboard: renderOnboard, profile: renderProfile, menu: renderMenu, ach: renderAch, mic: renderMic, daily: renderDaily, live: renderLive, lwatch: renderLiveWatch, intro: renderIntro, test: renderTest, result: renderResult, review: renderReview, about: renderAbout, board: renderBoard, ck: renderCk, drill: renderDrill, cs: renderCs, xo: renderXo, games: renderGames, tn: renderTn, watch: renderWatch })[S.screen]();
     bottomNav();
     chatRender();
     voiceSync();
@@ -3823,6 +3954,7 @@
       confirmBox(t(daily ? 'dExitQ' : 'exitQ'), ok => { if (ok) { stopTimers(); if (tg && tg.disableClosingConfirmation) tg.disableClosingConfirmation(); if (daily) dailyOpen(); else go('menu'); } });
     } else if (S.screen === 'watch') { tnShowRoom(); }
     else if (S.screen === 'lwatch') go('live');
+    else if (S.screen === 'ach') go('profile');
     else if (S.screen === 'live') go('games');
     else if (S.screen === 'tn' && S.tn) { const k = tnK(S.tn.game); S[k + 'Tab'] = 'tn'; S[k] = null; go(k); }
     else { stopTimers(); go('menu'); }
@@ -3932,6 +4064,10 @@
         break;
       }
       case 'pfretry': S.pfState = 'idle'; render(); break;
+      case 'ach': go('ach'); break;
+      case 'profile': go('profile'); break;
+      case 'pfedit': S.pfEditing = true; S.pfEdit = null; render(); break;
+      case 'pfeditx': S.pfEditing = false; S.pfEdit = null; render(); break;
       case 'pfboard': stopTimers(); S.boardMode = b.dataset.m; S.board = null; S.boardErr = false; go('board'); break;
       case 'pfgame': stopTimers(); S[b.dataset.m + 'Board'] = null; go(b.dataset.m === 'cs' ? 'cs' : 'ck'); break;
       case 'tnstart': tnControl('start'); break;
@@ -4059,7 +4195,7 @@
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') liveTick(); });
     pfLoad().then(() => {
       if (S.pfState === 'ok' && !S.pf) { S.ob = null; go('onboard'); }
-      else routeStart();
+      else if (!routeStart() && S.screen === 'menu' && S.pf) render();   // the home screen now has the profile hub
     });
   } else routeStart();
   setTimeout(maybeAskNotify, 1200);
