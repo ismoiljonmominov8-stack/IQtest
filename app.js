@@ -32,7 +32,7 @@
     boardMode: 'full', board: null, boardErr: false, boardAt: null, boardTimer: null, boardBusy: false,
     // tournament: room view, room chat, game chats (by game id), games already opened, muted names
     tn: null, tnId: null, tnMsgs: [], tnSince: 0, gMsgs: {}, gSince: {}, tnOpened: new Set(), tnMute: new Set(), chatSeen: {}, chatOpen: {},
-    wg: {}, wPolls: new Set(), watch: null, lvNames: {},   // watched tournament games: latest view by id, ids being followed, the one shown big
+    wg: {}, wPolls: new Set(), watch: null, lvNames: {}, frSeq: 0,   // watched tournament games: latest view by id, ids being followed, the one shown big
     // profile: name + character (null until made), first-open form, results shown on the profile page
     pf: null, pfState: 'idle', pfTg: '', ob: null, pfStats: null, pfEdit: null, scn: null
   };
@@ -318,7 +318,8 @@
     el.hidden = !on;
     if (!on) return;
     const cur = S.screen === 'drill' ? 'test' : (S.screen === 'ck' || S.screen === 'cs') ? 'games' : S.screen;
-    el.innerHTML = BNAV.map(([k, ic, lb]) => `<button class="${cur === k ? 'on' : ''}" data-k="${k}"${cur === k ? ' aria-current="page"' : ''}><span class="bi">${ICON[ic]}</span><span class="bl">${t(lb)}</span></button>`).join('');
+    const dot = k => k === 'profile' && S.fr && S.fr.incoming.length ? '<i class="bdot" aria-hidden="true"></i>' : '';
+    el.innerHTML = BNAV.map(([k, ic, lb]) => `<button class="${cur === k ? 'on' : ''}" data-k="${k}"${cur === k ? ' aria-current="page"' : ''}><span class="bi">${ICON[ic]}${dot(k)}</span><span class="bl">${t(lb)}</span></button>`).join('');
   }
   const navCard = (cls, act, extra, icon, title, meta) =>
     `<button class="nav ${cls}" data-act="${act}" ${extra}><span class="ic">${ICON[icon]}</span><span class="tx"><span class="ct">${title}</span><span class="cm">${meta}</span></span>${ICON.go}</button>`;
@@ -340,7 +341,7 @@
   function renderMenu() {
     const pill = (cls, act, extra, icon, title, meta) => navCard('pill ' + cls, act, extra, icon, title, meta);
     app.innerHTML = `
-      <header class="top home"><span class="brand"><span class="brand-pet" aria-hidden="true"></span><b>Genius Games</b></span><div class="hctl">${langSwitch()}${themeBtn()}</div></header>
+      <header class="top home"><span class="brand"><span class="brand-pet" aria-hidden="true"></span><b>Genius Games</b></span><div class="hctl">${bellBtn()}${langSwitch()}${themeBtn()}</div></header>
       ${S.pf && initData ? hubHTML() : `<h1 class="big">${t('title')}</h1>
       <p class="lead">${t('lead')}</p>`}
       ${dailyCardHTML()}
@@ -2545,7 +2546,7 @@
   function renderOnboard() {
     const O = S.ob || (S.ob = { nick: S.pfTg && S.pfTg !== '—' ? S.pfTg.slice(0, 24) : '', av: null, ok: false, note: '' });
     app.innerHTML = `
-      <header class="top home"><span class="brand"><span class="brand-pet" aria-hidden="true"></span><b>Genius Games</b></span><div class="hctl">${langSwitch()}${themeBtn()}</div></header>
+      <header class="top home"><span class="brand"><span class="brand-pet" aria-hidden="true"></span><b>Genius Games</b></span><div class="hctl">${bellBtn()}${langSwitch()}${themeBtn()}</div></header>
       <h1 class="big">${t('obTitle')}</h1>
       <p class="lead">${t('obLead')}</p>
       <label class="obl" for="obName">${t('obName')}</label>
@@ -2610,6 +2611,134 @@
     return `<div class="pfres grid2">${iqRow('full')}${iqRow('quick')}${qRow('geo')}${qRow('flag')}${qRow('map')}${gRow('ck')}${gRow('cs')}</div>
       <p class="muted small">${t('pfResNote')}</p>`;
   }
+  /* ---------------- The bell: news and personal notes ----------------
+     The unread number comes with the live ping (every 10 s). Opening the bell lists the last 30 days: news
+     from the admin (sent to everyone) and personal notes (friend requests, accepted requests). */
+  const bellBtn = () => initData ? `<button class="bell" data-act="inbox" aria-label="${t('ntTitle')}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>${S.ntUnread ? `<i class="bcount">${S.ntUnread > 9 ? '9+' : S.ntUnread}</i>` : ''}</button>` : '';
+  function bellUpdate(n) {
+    if (n === S.ntUnread) return;
+    S.ntUnread = n;
+    document.querySelectorAll('.bell').forEach(b => { b.outerHTML = bellBtn(); });
+    const el = document.querySelector('.bell'); if (el && n) el.classList.add('ring');
+  }
+  async function ntLoad() {
+    if (!initData) return;
+    try {
+      const r = await api('nt_list', { lang: S.lang });
+      S.nt = { seen: r.seen | 0, items: r.items || [] }; S.ntErr = false;
+      const top = S.nt.items.length ? S.nt.items[0].id : 0;
+      if (top > S.nt.seen) api('nt_seen', { id: top, lang: S.lang }).catch(() => { });
+      S.ntUnread = 0;
+    } catch (e) { S.ntErr = true; }
+    if (S.screen === 'inbox') render();
+  }
+  const NT_GO = { test: 'test', geo: 'menu', game: 'games', chess: 'games', tn: 'games' };
+  function ntItemHTML(it, fresh) {
+    const d = it.data || {}, when = agoText(it.at);
+    if (it.kind === 'news') {
+      const text = d.text || d[S.lang] || d.uz || '';
+      return `<li class="nti news${fresh ? ' new' : ''}"><span class="ntic" aria-hidden="true">📢</span><span class="nttx"><b>${t('ntNews')}</b><span class="ntbody">${esc(text).replace(/\n/g, '<br>')}</span>
+        <span class="ntfoot"><small>${when}</small>${d.go && NT_GO[d.go] ? `<button class="btn ntgo" data-act="ntgo" data-g="${esc(NT_GO[d.go])}">${t('ntOpen')}</button>` : ''}</span></span></li>`;
+    }
+    const nm = esc(d.n || '—');
+    const msg = it.kind === 'fr_req' ? t('ntFrReq', { n: nm }) : t('ntFrOk', { n: nm });
+    return `<li class="nti${fresh ? ' new' : ''}"><img class="ntav" src="${avSrc(d.av | 0)}" alt=""><span class="nttx"><span class="ntbody">${msg}</span>
+      <span class="ntfoot"><small>${when}</small><button class="btn ntgo" data-act="friends">${t(it.kind === 'fr_req' ? 'ntSeeReq' : 'ntSeeFr')}</button></span></span></li>`;
+  }
+  function renderInbox() {
+    const N = S.nt;
+    let body;
+    if (!initData) body = `<div class="loading">${t('ckNeedTg')}</div>`;
+    else if (!N) body = `<div class="loading">${S.ntErr ? t('serverErr') : '…'}</div>`;
+    else if (!N.items.length) body = `<div class="frempty"><span aria-hidden="true">🔔</span><b>${t('ntEmpty')}</b><small>${t('ntEmptySub')}</small></div>`;
+    else body = `<ul class="ntlist">${N.items.map(it => ntItemHTML(it, it.id > N.seen)).join('')}</ul>`;
+    app.innerHTML = `${top(t('ntTitle'))}${body}`;
+  }
+
+  /* ---------------- Friends ----------------
+     Everyone with a profile can be found by name and asked to be friends. The other player accepts or declines
+     inside the app (the bot only sends a short note with a button). Friends show on the profile, with who is
+     online now; an online friend can be challenged straight away (the live section's challenge). */
+  async function frLoad(force) {
+    if (!initData || S.frBusy || (!force && S.fr && Date.now() - S.frAt < 20000)) return;
+    S.frBusy = true;
+    try { const r = await api('fr_mine', { lang: S.lang }); S.fr = { friends: r.friends || [], incoming: r.incoming || [], sent: r.sent || [] }; S.frAt = Date.now(); } catch (e) { }
+    S.frBusy = false;
+    bottomNav();
+    // (not while typing in the search box: a redraw would close the keyboard)
+    if ((S.screen === 'friends' && S.frTab !== 'all') || S.screen === 'profile') render();
+  }
+  async function frSearch() {
+    if (!initData) return;
+    const q = S.frQ || '', my = ++S.frSeq;
+    try { const r = await api('fr_list', { q, lang: S.lang }); if (my !== S.frSeq) return; S.frAll = { q, total: r.total | 0, list: r.list || [] }; } catch (e) { if (my === S.frSeq) S.frAll = { q, err: true, list: [] }; }
+    if (S.screen === 'friends' && S.frTab === 'all') { const el = document.getElementById('frlist'); if (el) el.innerHTML = frAllHTML(); else render(); tourHook(); }
+  }
+  function agoText(iso) {
+    if (!iso) return t('frSeenLong');
+    const m = Math.max(1, Math.round((Date.now() - Date.parse(iso)) / 60000));
+    return m < 60 ? t('frSeenM', { n: m }) : m < 1440 ? t('frSeenH', { n: Math.round(m / 60) }) : t('frSeenD', { n: Math.round(m / 1440) });
+  }
+  // one person row; the button depends on how they relate to me
+  function frRowHTML(p, rel, rid) {
+    const st = p.online ? `<small class="fron">● ${t('frOnline')}</small>` : `<small>${agoText(p.seen || p.at)}</small>`;
+    const id = esc(p.id), nm = esc(p.name || '—'), r = esc(rid || p.rid || '');
+    let act = '';
+    if (rel === 'friend') act = `${p.online ? `<button class="btn frb ch" data-act="frch" data-p="${id}" data-n="${nm}">⚔️</button>` : ''}<button class="btn frb ghost" data-act="frrm" data-r="${r}" data-n="${nm}" aria-label="${t('frRemove')}">⋯</button>`;
+    else if (rel === 'received') act = `<button class="btn frb ok" data-act="fracc" data-r="${r}">✓ ${t('frAccept')}</button><button class="btn frb ghost" data-act="frdec" data-r="${r}" aria-label="${t('frDecline')}">✕</button>`;
+    else if (rel === 'sent') act = `<button class="btn frb ghost" data-act="frcan" data-r="${r}">⏳ ${t('frSent')}</button>`;
+    else act = `<button class="btn frb add" data-act="fradd" data-p="${id}">＋ ${t('frAdd')}</button>`;
+    return `<li class="frp"><span class="fravw"><img class="frav" src="${avSrc(p.avatar)}" alt="">${p.online ? '<i class="frdot"></i>' : ''}</span><span class="frname"><b>${nm}</b>${st}</span><span class="fracts">${act}</span></li>`;
+  }
+  function frAllHTML() {
+    const A = S.frAll;
+    if (!A) return `<div class="loading">…</div>`;
+    if (A.err) return `<div class="loading">${t('serverErr')}</div>`;
+    if (!A.list.length) return `<div class="frempty">${A.q ? t('frNoMatch') : t('frNobody')}</div>`;
+    return `<ul class="frlist">${A.list.map(p => frRowHTML(p, p.rel, p.rid)).join('')}</ul>${A.total > A.list.length ? `<p class="muted small center">${t('frMore', { n: A.total - A.list.length })}</p>` : ''}`;
+  }
+  function renderFriends() {
+    if (!initData) { app.innerHTML = `${top(t('frTitle'))}<div class="loading">${t('ckNeedTg')}</div>`; return; }
+    const F = S.fr, tab = S.frTab || (F && F.incoming.length ? 'req' : F && F.friends.length ? 'friends' : 'all');
+    S.frTab = tab;
+    const n = k => F ? F[k].length : 0;
+    const tabs = [['friends', t('frTabFriends'), n('friends')], ['req', t('frTabReq'), n('incoming')], ['all', t('frTabAll'), null]];
+    let body;
+    if (tab === 'all') {
+      body = `<div class="frsearch"><input id="frq" type="search" maxlength="24" placeholder="${t('frSearch')}" value="${esc(S.frQ || '')}" autocomplete="off" enterkeyhint="search"></div><div id="frlist">${frAllHTML()}</div>`;
+      if (!S.frAll || S.frAll.q !== (S.frQ || '')) frSearch();
+    } else if (!F) body = `<div class="loading">…</div>`;
+    else if (tab === 'req') body = (F.incoming.length ? `<ul class="frlist">${F.incoming.map(p => frRowHTML(p, 'received')).join('')}</ul>` : `<div class="frempty">${t('frNoReq')}</div>`)
+      + (F.sent.length ? `<h2 class="sec">${t('frSentTitle')}</h2><ul class="frlist">${F.sent.map(p => frRowHTML(p, 'sent')).join('')}</ul>` : '');
+    else body = F.friends.length ? `<ul class="frlist">${F.friends.map(p => frRowHTML(p, 'friend')).join('')}</ul>`
+      : `<div class="frempty"><span aria-hidden="true">👥</span><b>${t('frNoFriends')}</b><small>${t('frNoFriendsSub')}</small><button class="btn primary" data-act="frtab" data-t="all">${t('frFind')}</button></div>`;
+    app.innerHTML = `${top('👥 ' + t('frTitle'))}
+      <button class="frhelp" data-act="frhelp">❓ ${t('frHow')}</button>
+      <div class="frtabs" role="tablist">${tabs.map(([k, l, c]) => `<button role="tab" aria-selected="${tab === k}" class="${tab === k ? 'on' : ''}" data-act="frtab" data-t="${k}">${l}${c ? ` <span class="frc${k === 'req' ? ' hot' : ''}">${c}</span>` : ''}</button>`).join('')}</div>
+      ${body}`;
+    const q = document.getElementById('frq');
+    if (q) q.addEventListener('input', () => { S.frQ = q.value; clearTimeout(S.frT); S.frT = setTimeout(frSearch, 300); });
+    frLoad();
+  }
+  // the friends block on the profile
+  function frCardHTML() {
+    const F = S.fr, n = F ? F.friends.length : 0, inc = F ? F.incoming.length : 0, on = F ? F.friends.filter(x => x.online).length : 0;
+    const avs = F ? F.friends.slice(0, 5).map(p => `<img src="${avSrc(p.avatar)}" alt="">`).join('') : '';
+    return `<button class="frcard" data-act="friends"><span class="frcic" aria-hidden="true">👥</span>
+      <span class="achtx"><b>${t('frTitle')} · ${F ? n : '…'}</b><small>${inc ? `<span class="frc hot">${inc}</span> ${t('frNewReq')}` : n ? (on ? t('frOnlineN', { n: on }) : t('frTapToSee')) : t('frFindSub')}</small></span>
+      ${avs ? `<span class="lvavs" aria-hidden="true">${avs}</span>` : ''}<span class="dgo">${ICON.go}</span></button>`;
+  }
+  async function frDo(action, data, okMsg) {
+    try {
+      const r = await api(action, { ...data, lang: S.lang });
+      if (okMsg) toast(t(r.status === 'friends' && action === 'fr_add' ? 'frNowFriends' : okMsg));
+      haptic('impactOccurred', 'light');
+    } catch (e) { toast(t({ rate: 'frErrRate', declined_recent: 'frErrDeclined', not_found: 'frErrGone', gone: 'frErrGone' }[e.code] || 'serverErr')); }
+    S.frAll = null;
+    await frLoad(true);
+    if (S.screen === 'friends' && S.frTab === 'all') frSearch();
+  }
+
   /* ---------------- Character stage, level and badges ----------------
      The player's character stands on a lit podium that tilts with the phone (or a finger) and sways gently on its
      own. Level and badges are worked out here from counts the server sends (pf_achv): tests, daily days and
@@ -2738,7 +2867,7 @@
     const A = achvState();
     const stat = (ic, v, k) => `<span class="pstat"><b>${ic} ${v}</b><small>${k}</small></span>`;
     const E = S.pfEdit || (S.pfEdit = { nick: S.pf.nick, av: S.pf.avatar });
-    app.innerHTML = `${top(t('pfTitle'))}
+    app.innerHTML = `${top(t('pfTitle')).replace('</h1>', '</h1>' + bellBtn())}
       <section class="pfhero">
         ${stageHTML(S.pfEditing ? E.av : S.pf.avatar, 'lg')}
         <b class="pfnick">${esc(S.pf.nick)}</b>
@@ -2746,6 +2875,7 @@
         <div class="pstats">${stat('🔥', A ? A.streak : '–', t('pfStreakShort'))}${stat('⚔️', A ? A.wins : '–', t('hubWins'))}${stat('🧠', A && A.iq ? A.iq : '–', t('pfBestIq'))}${stat('🏟️', S.achv ? S.achv.tPlayed | 0 : '–', t('pfTourneys'))}</div>
       </section>
       ${achBtnHTML(A)}
+      ${frCardHTML()}
       <h2 class="sec">${t('pfResults')}</h2>
       ${pfRowsHTML()}
       ${S.pfEditing ? `<section class="pfedit"><h2 class="sec">${t('pfEdit')}</h2>
@@ -2759,7 +2889,7 @@
       <button class="btn ghost wide pftour" data-act="tourreset">❓ ${t('tourReplay')}</button>`;
     stageBind();
     if (!S.pfStats || Date.now() - S.pfStats.at > 60000) pfLoadStats();
-    achvLoad();
+    achvLoad(); frLoad();
   }
   async function pfSave() {
     const E = S.pfEdit; if (!E || S.pfSaving) return;
@@ -2804,6 +2934,8 @@
     home: [['.hero2', 'home1'], ['#sec-geo', 'home2', 1], ['.glist .gcard', 'home3'], ['#bnav [data-k="board"]', 'home4'], ['#bnav [data-k="profile"]', 'home5']],
     games: [['.glist .gbtn.bot', 'games1'], ['.glist .gbtn.tn', 'games2'], ['.ghow', 'games3']],
     tn: [['.tncreate', 'tn1'], ['#tnopen', 'tn2']],
+    pffr: [['.frcard', 'pf2'], ['.achbtn', 'pf3']],
+    friends: [['.frtabs', 'fr1'], ['#frq', 'fr2'], ['.frp [data-act="fradd"]', 'fr3'], ['.frtabs [data-t="req"]', 'fr4'], ['.frhelp', 'fr5']],
     room: [['#tnstage', 'room1'], ['#tnroom [data-act="tnshare"]', 'room2'], ['#tnroom [data-act="tnstart"]', 'room3'], ['#tnchat .tc-bar', 'room4']]
   };
   const tourEl = sel => { const el = document.querySelector(sel); if (!el) return null; const r = el.getBoundingClientRect(); return r.width > 4 && r.height > 4 ? el : null; };
@@ -2811,7 +2943,8 @@
     const sc = S.screen;
     if (sc === 'menu') return 'home';
     if (sc === 'games') return 'games';
-    if (sc === 'profile') return S.pf ? 'profile' : null;
+    if (sc === 'profile') return S.pf ? (store.get('tour_profile', false) ? 'pffr' : 'profile') : null;
+    if (sc === 'friends') return S.frTab !== 'all' || (S.frAll && !S.frAll.err) ? 'friends' : null;   // wait for the list
     if (sc === 'ck' && !S.ck && !S.ckConn && S.ckTab === 'tn' && initData) return 'tn';
     if (sc === 'cs' && !S.cs && !S.csConn && S.csTab === 'tn' && initData) return 'tn';
     if (sc === 'xo' && !S.xo && !S.xoLocal && S.xoTab === 'tn' && initData) return 'tn';
@@ -2895,7 +3028,7 @@
   function render() {
     if (S.tour && S.tour.screen !== S.screen) tourClose(false);
     if (tg && tg.BackButton) { if (S.screen === 'menu' || S.screen === 'onboard') tg.BackButton.hide(); else tg.BackButton.show(); }
-    ({ onboard: renderOnboard, profile: renderProfile, menu: renderMenu, ach: renderAch, mic: renderMic, daily: renderDaily, live: renderLive, lwatch: renderLiveWatch, intro: renderIntro, test: renderTest, result: renderResult, review: renderReview, about: renderAbout, board: renderBoard, ck: renderCk, drill: renderDrill, cs: renderCs, xo: renderXo, games: renderGames, tn: renderTn, watch: renderWatch })[S.screen]();
+    ({ onboard: renderOnboard, profile: renderProfile, menu: renderMenu, ach: renderAch, friends: renderFriends, inbox: renderInbox, mic: renderMic, daily: renderDaily, live: renderLive, lwatch: renderLiveWatch, intro: renderIntro, test: renderTest, result: renderResult, review: renderReview, about: renderAbout, board: renderBoard, ck: renderCk, drill: renderDrill, cs: renderCs, xo: renderXo, games: renderGames, tn: renderTn, watch: renderWatch })[S.screen]();
     bottomNav();
     chatRender();
     voiceSync();
@@ -2943,6 +3076,7 @@
     try {
       const r = await api('live_ping', { lang: S.lang });
       liveIncoming(r.incoming);
+      if (typeof r.unread === 'number') bellUpdate(r.unread);
       liveOutgoing(r.outgoing);
     } catch (e) { }
     if (S.screen === 'live') liveList();
@@ -3954,7 +4088,7 @@
       confirmBox(t(daily ? 'dExitQ' : 'exitQ'), ok => { if (ok) { stopTimers(); if (tg && tg.disableClosingConfirmation) tg.disableClosingConfirmation(); if (daily) dailyOpen(); else go('menu'); } });
     } else if (S.screen === 'watch') { tnShowRoom(); }
     else if (S.screen === 'lwatch') go('live');
-    else if (S.screen === 'ach') go('profile');
+    else if (S.screen === 'ach' || S.screen === 'friends') go('profile');
     else if (S.screen === 'live') go('games');
     else if (S.screen === 'tn' && S.tn) { const k = tnK(S.tn.game); S[k + 'Tab'] = 'tn'; S[k] = null; go(k); }
     else { stopTimers(); go('menu'); }
@@ -4066,6 +4200,17 @@
       case 'pfretry': S.pfState = 'idle'; render(); break;
       case 'ach': go('ach'); break;
       case 'profile': go('profile'); break;
+      case 'inbox': S.nt = null; go('inbox'); ntLoad(); break;
+      case 'ntgo': { const g = b.dataset.g; if (g === 'test') { S.mode = 'full'; go('intro'); } else go(g === 'games' ? 'games' : 'menu'); break; }
+      case 'friends': S.frTab = null; go('friends'); break;
+      case 'frtab': S.frTab = b.dataset.t; render(); break;
+      case 'frhelp': store.set('tour_friends', false); if (S.frTab !== 'all') { S.frTab = 'all'; render(); } else tourHook(); break;
+      case 'fradd': frDo('fr_add', { to: b.dataset.p }, 'frSentToast'); break;
+      case 'fracc': frDo('fr_set', { rid: b.dataset.r, do: 'accept' }, 'frNowFriends'); break;
+      case 'frdec': frDo('fr_set', { rid: b.dataset.r, do: 'decline' }); break;
+      case 'frcan': confirmBox(t('frCancelQ'), y => { if (y) frDo('fr_set', { rid: b.dataset.r, do: 'cancel' }); }); break;
+      case 'frrm': confirmBox(t('frRemoveQ', { n: b.dataset.n }), y => { if (y) frDo('fr_set', { rid: b.dataset.r, do: 'remove' }); }); break;
+      case 'frch': S.lvGame = null; livePick(b.dataset.p, b.dataset.n); break;
       case 'pfedit': S.pfEditing = true; S.pfEdit = null; render(); break;
       case 'pfeditx': S.pfEditing = false; S.pfEdit = null; render(); break;
       case 'pfboard': stopTimers(); S.boardMode = b.dataset.m; S.board = null; S.boardErr = false; go('board'); break;
@@ -4182,6 +4327,8 @@
     else if (g === 'games') go('games');
     else if (g === 'daily') dailyOpen();
     else if (g === 'mic') go('mic');
+    else if (g === 'inbox') { S.nt = null; go('inbox'); ntLoad(); }
+    else if (g === 'friends') { S.frTab = null; go('friends'); }
     else if (g === 'profile') go(initData ? 'profile' : 'menu');
     else if (g === 'geo') { const h = document.getElementById('sec-geo'); if (h) h.scrollIntoView({ block: 'start' }); }
     else return false;
@@ -4192,6 +4339,7 @@
     // Inside Telegram: the profile decides whether the first-open form comes first.
     dailyLoad();
     liveTick();
+    frLoad();
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') liveTick(); });
     pfLoad().then(() => {
       if (S.pfState === 'ok' && !S.pf) { S.ob = null; go('onboard'); }
