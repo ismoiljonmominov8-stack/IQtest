@@ -291,6 +291,7 @@
     xo: '<svg viewBox="0 0 24 24"><path d="M4 4l6 6M10 4l-6 6"/><circle cx="17" cy="17" r="3.5"/><path d="M12 3v18M3 12h18" opacity=".45"/></svg>',
     cs: '<svg viewBox="0 0 24 24"><path d="M6.5 21h11"/><path d="M8 21v-1.5c0-2.6 1.6-4.4 3.6-5.6l-1.1-1.4-3.3 1.2-1.2-2.3 4.3-4.6.3-2.3 1.7 1.4c3.4.2 5.7 2.8 5.7 7.1V21"/><circle cx="12.6" cy="8.6" r=".8"/></svg>',
     games: '<svg viewBox="0 0 24 24"><rect x="2.5" y="7" width="19" height="11" rx="5.5"/><path d="M7 10.5v4M5 12.5h4"/><circle cx="15.5" cy="11.5" r="1"/><circle cx="18" cy="13.8" r="1"/></svg>',
+    search: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20.5 20.5-4.5-4.5"/></svg>',
     home: '<svg viewBox="0 0 24 24"><path d="M3.5 11 12 4l8.5 7"/><path d="M6 9.5V20h4.5v-5.5h3V20H18V9.5"/></svg>',
     pen: '<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></svg>',
     drill: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.2"/><path d="M12 1.5v4M12 18.5v4M1.5 12h4M18.5 12h4"/></svg>',
@@ -298,7 +299,7 @@
   };
   const SPARK = '<svg viewBox="0 0 24 24"><path d="M12 1c.9 5.6 4.4 9.1 10 10-5.6.9-9.1 4.4-10 10-.9-5.6-4.4-9.1-10-10C7.6 10.1 11.1 6.6 12 1z"/></svg>';
   // Bottom tab bar on the main screens (lives outside #app, so the characters never stand on it).
-  const BNAV = [['menu', 'home', 'tabHome'], ['test', 'pen', 'tabTest'], ['board', 'board', 'tabRank'], ['games', 'games', 'games'], ['profile', 'user', 'tabMe']];
+  const BNAV = [['menu', 'home', 'tabHome'], ['test', 'pen', 'tabTests'], ['games', 'games', 'games'], ['board', 'board', 'tabRank'], ['profile', 'user', 'tabMe']];
   function bottomNav() {
     let el = document.getElementById('bnav');
     if (!el) {
@@ -307,17 +308,17 @@
         const b = e.target.closest('[data-k]'); if (!b) return;
         const k = b.dataset.k; haptic('selectionChanged'); stopTimers();
         if (k === 'menu') go('menu');
-        else if (k === 'test') { S.mode = 'full'; go('intro'); }
+        else if (k === 'test') go('tests');
         else if (k === 'board') { S.board = null; S.boardErr = false; go('board'); }
         else if (k === 'profile') go('profile');
         else go('games');
       });
     }
-    const on = S.screen === 'menu' || S.screen === 'board' || S.screen === 'drill' || S.screen === 'about' || S.screen === 'games' || S.screen === 'profile' || (S.screen === 'ck' && !S.ck && !S.ckConn) || (S.screen === 'cs' && !S.cs && !S.csConn);
+    const on = S.screen === 'menu' || S.screen === 'tests' || S.screen === 'board' || S.screen === 'drill' || S.screen === 'about' || S.screen === 'games' || S.screen === 'profile' || (S.screen === 'ck' && !S.ck && !S.ckConn) || (S.screen === 'cs' && !S.cs && !S.csConn);
     document.body.classList.toggle('has-bnav', on);
     el.hidden = !on;
     if (!on) return;
-    const cur = S.screen === 'drill' ? 'test' : (S.screen === 'ck' || S.screen === 'cs') ? 'games' : S.screen;
+    const cur = S.screen === 'drill' || S.screen === 'tests' ? 'test' : (S.screen === 'ck' || S.screen === 'cs') ? 'games' : S.screen;
     const dot = k => k === 'profile' && S.fr && S.fr.incoming.length ? '<i class="bdot" aria-hidden="true"></i>' : '';
     el.innerHTML = BNAV.map(([k, ic, lb]) => `<button class="${cur === k ? 'on' : ''}" data-k="${k}"${cur === k ? ' aria-current="page"' : ''}><span class="bi">${ICON[ic]}${dot(k)}</span><span class="bl">${t(lb)}</span></button>`).join('');
   }
@@ -338,13 +339,10 @@
   const tnStepsHTML = () => `<div class="ghow"><h3>${t('gmHowT')}</h3><ol>${[1, 2, 3].map(i => `<li><i aria-hidden="true">${i}</i><span><b>${t('gmS' + i + 't')}</b>${t('gmS' + i)}</span></li>`).join('')}</ol></div>`;
   const modeSwitchHTML = (act, tab) => `<div class="gmode" role="tablist">${['bot', 'tn'].map(x => `<button role="tab" aria-selected="${x === tab}" class="m-${x}${x === tab ? ' on' : ''}" data-act="${act}" data-t="${x}"><span class="gm-ic" aria-hidden="true">${x === 'bot' ? '🤖' : '🏆'}</span><b>${t(x === 'bot' ? 'gmBot' : 'gmTn')}</b><small>${t(x === 'bot' ? 'gmBotSub' : 'gmTnSub')}</small></button>`).join('')}<button class="m-live" data-act="glive" data-g="${act.slice(0, 2)}"><span class="gm-ic" aria-hidden="true">🟢</span><b>${t('gmLive')}</b><small data-lvn>${liveSubText()}</small></button></div>`;
 
-  function renderMenu() {
+  // All tests and quizzes in one place (the "Testlar" tab).
+  const testsHTML = () => {
     const pill = (cls, act, extra, icon, title, meta) => navCard('pill ' + cls, act, extra, icon, title, meta);
-    app.innerHTML = `
-      <header class="top home"><span class="brand"><span class="brand-pet" aria-hidden="true"></span><b>Genius Games</b></span><div class="hctl">${bellBtn()}${langSwitch()}${themeBtn()}</div></header>
-      ${S.pf && initData ? hubHTML() : `<h1 class="big">${t('title')}</h1>
-      <p class="lead">${t('lead')}</p>`}
-      ${dailyCardHTML()}
+    return `<h2 class="sec">🧠 ${t('iqSection')}</h2>
       <button class="hero2" data-act="intro" data-m="full">
         <span class="hic">${ICON.full}</span>
         <span class="tx"><span class="ct">${t('full')}</span><span class="cm">${t('fullMeta')}</span></span>
@@ -352,24 +350,47 @@
         <i class="spk k1" aria-hidden="true">${SPARK}</i><i class="spk k2" aria-hidden="true">${SPARK}</i><i class="spk k3" aria-hidden="true">${SPARK}</i>
       </button>
       <div class="plist">
-        ${pill('c-guide', 'about', '', 'guide', t('guide'), t('guideMeta'))}
         ${pill('c-quick', 'intro', 'data-m="quick"', 'quick', t('quick'), t('quickShort'))}
-        ${pill('c-board', 'board', '', 'board', t('board'), t('boardShort'))}
+        ${pill('c-drill', 'drill', '', 'drill', t('practice'), t('practiceMeta'))}
+        ${pill('c-guide', 'about', '', 'guide', t('guide'), t('guideMeta'))}
       </div>
       <h2 class="sec" id="sec-geo">${t('geoSection')}</h2>
       <div class="plist">
         ${pill('c-geo', 'intro', 'data-m="geo"', 'geo', t('geo'), t('geoShort'))}
         ${pill('c-flag', 'intro', 'data-m="flag"', 'flag', t('flag'), t('flagShort'))}
         ${pill('c-map', 'intro', 'data-m="map"', 'map', t('map'), t('mapShort'))}
-      </div>
-      <h2 class="sec">🎮 ${t('games')}</h2>
-      <div class="glist">${gameCardHTML('ck')}${gameCardHTML('cs')}${gameCardHTML('xo')}</div>
-      <h2 class="sec">🎯 ${t('practice')}</h2>
-      <div class="plist">
-        ${pill('c-drill', 'drill', '', 'drill', t('practice'), t('practiceMeta'))}
-      </div>
+      </div>`;
+  };
+  function renderTests() {
+    app.innerHTML = `${top(t('tabTests'))}<p class="lead">${t('testsLead')}</p>${testsHTML()}
       <footer class="foot"><span class="muted small">${t('disclaimer')}</span></footer>`;
-    if (S.pf && initData) { stageBind(); achvLoad(); if (!S.pfStats || Date.now() - S.pfStats.at > 60000) pfLoadStats(); }
+  }
+  // Home (Instagram style): who is around (active first), me, today's challenge, and four doors.
+  // Every test is in the Testlar tab, every game in O'yinlar; the 🔍 button finds anyone by name.
+  function renderMenu() {
+    app.innerHTML = `
+      <header class="top home"><span class="brand"><span class="brand-pet" aria-hidden="true"></span><b>Genius Games</b></span><div class="hctl">${initData ? `<button class="bell srch" data-act="people" aria-label="${t('pplTitle')}">${ICON.search}</button>` : ''}${bellBtn()}${langSwitch()}${initData ? '' : themeBtn()}</div></header>
+      ${storiesHTML()}
+      ${S.pf && initData ? hubHTML() : `<h1 class="big">${t('title')}</h1>
+      <p class="lead">${t('lead')}</p>`}
+      ${dailyCardHTML()}
+      <div id="fy">${forYouHTML()}</div>
+      <footer class="foot"><span class="muted small">${t('disclaimer')}</span></footer>`;
+    if (initData) { liveList(); peopleLoad(); }
+    if (S.pf && initData) { achvLoad(); if (!S.pfStats || Date.now() - S.pfStats.at > 60000) pfLoadStats(); }
+  }
+  function forYouHTML() {
+    const A = achvState(), on = S.live ? S.live.n : 0;
+    const tile = (cls, act, extra, ic, title, sub, chip, live) => `<button class="fy ${cls}" data-act="${act}" ${extra}><span class="fybg" aria-hidden="true">${ICON[ic]}</span>
+      <span class="fytop"><span class="fyic" aria-hidden="true">${ICON[ic]}</span>${chip ? `<span class="fychip${live ? ' on' : ''}">${chip}</span>` : ''}</span>
+      <span class="fytx"><b>${title}</b><small>${sub}</small></span></button>`;
+    return `<div class="fyhead"><h2>${t('fyTitle')}</h2><button class="fyall" data-act="tests">${t('fyAll')}</button></div>
+      <div class="fygrid">
+        ${tile('f-iq', 'intro', 'data-m="full"', 'full', t('full'), t('fyFullSub'), A && A.iq ? 'IQ ' + A.iq : '')}
+        ${tile('f-quick', 'intro', 'data-m="quick"', 'quick', t('quick'), t('fyQuickSub'), '')}
+        ${tile('f-ck', 'gplay', 'data-g="ck" data-t="bot"', 'ck', t('ck'), t('fyGameSub'), on ? '● ' + on : '', true)}
+        ${tile('f-cs', 'gplay', 'data-g="cs" data-t="bot"', 'cs', t('cs'), t('fyGameSub'), '')}
+      </div>`;
   }
   // Practice: pick a question type.
   function renderDrill() {
@@ -2598,7 +2619,7 @@
     S.pfStats.ck = res[5]; S.pfStats.cs = res[6];
     S.pfStatsBusy = false;
     if (S.screen === 'profile' || S.screen === 'ach') render();
-    else if (S.screen === 'menu') { const h = document.getElementById('hub'); if (h) { h.outerHTML = hubHTML(); stageBind(); } }
+    else if (S.screen === 'menu') { const h = document.getElementById('hub'); if (h) h.outerHTML = hubHTML(); const f = document.getElementById('fy'); if (f) f.innerHTML = forYouHTML(); }
   }
   function pfRowsHTML() {
     const P = S.pfStats;
@@ -2722,13 +2743,16 @@
   // one person row; the button depends on how they relate to me
   function frRowHTML(p, rel, rid) {
     const st = p.online ? `<small class="fron">● ${t('frOnline')}</small>` : `<small>${agoText(p.seen || p.at)}</small>`;
+    return `<li class="frp"><button class="frwho" data-act="pview" data-id="${esc(p.id)}"><span class="fravw"><img class="frav" src="${avSrc(p.avatar)}" alt="">${p.online ? '<i class="frdot"></i>' : ''}</span><span class="frname"><b>${esc(p.name || '—')}</b>${st}</span></button><span class="fracts">${relActHTML(p, rel, rid)}</span></li>`;
+  }
+  function relActHTML(p, rel, rid) {
     const id = esc(p.id), nm = esc(p.name || '—'), r = esc(rid || p.rid || '');
     let act = '';
     if (rel === 'friend') act = `${p.online ? `<button class="btn frb ch" data-act="frch" data-p="${id}" data-n="${nm}">⚔️</button>` : ''}<button class="btn frb ghost" data-act="frrm" data-r="${r}" data-n="${nm}" aria-label="${t('frRemove')}">⋯</button>`;
     else if (rel === 'received') act = `<button class="btn frb ok" data-act="fracc" data-r="${r}">✓ ${t('frAccept')}</button><button class="btn frb ghost" data-act="frdec" data-r="${r}" aria-label="${t('frDecline')}">✕</button>`;
     else if (rel === 'sent') act = `<button class="btn frb ghost" data-act="frcan" data-r="${r}">⏳ ${t('frSent')}</button>`;
     else act = `<button class="btn frb add" data-act="fradd" data-p="${id}">＋ ${t('frAdd')}</button>`;
-    return `<li class="frp"><span class="fravw"><img class="frav" src="${avSrc(p.avatar)}" alt="">${p.online ? '<i class="frdot"></i>' : ''}</span><span class="frname"><b>${nm}</b>${st}</span><span class="fracts">${act}</span></li>`;
+    return act;
   }
   function frAllHTML() {
     const A = S.frAll;
@@ -2774,9 +2798,178 @@
       if (okMsg) toast(t(r.status === 'friends' && action === 'fr_add' ? 'frNowFriends' : okMsg));
       haptic('impactOccurred', 'light');
     } catch (e) { toast(t({ rate: 'frErrRate', declined_recent: 'frErrDeclined', not_found: 'frErrGone', gone: 'frErrGone' }[e.code] || 'serverErr')); }
-    S.frAll = null;
+    S.frAll = null; S.ppl = null;
     await frLoad(true);
     if (S.screen === 'friends' && S.frTab === 'all') frSearch();
+    else if (S.screen === 'people') pplSearch();
+    else if (S.screen === 'pview') pvLoad();
+  }
+
+  /* ---------------- People: the home row, search, and other players' profiles ----------------
+     The home row and search use fr_list (everyone with a profile, online first, then by last visit).
+     "In a game" comes from the live list. A profile opens with pf_view: public counts only, and the IQ
+     only when it is 100 or more (the server leaves it out otherwise). */
+  const AV_BG = ['#E6ECF5', '#FCE4EF', '#E1EAFA', '#ECE4FA', '#E4F1E1', '#FFF3D1', '#FBE1DF', '#FFE9D9'];
+  // a character's head and shoulders in a round frame (the pictures are full-body)
+  // per character (240 px tall picture): chin line, middle of the face, and how many pixels of height to show
+  const AV_FACE = [[118, 67, 130], [88, 50, 108], [98, 65, 112], [98, 48, 112], [98, 60, 112], [98, 70, 112], [98, 62, 112], [98, 57, 112]];
+  function faceHTML(av, cls) {
+    const i = Math.max(0, Math.min(AV_FACE.length - 1, av | 0)), [chin, cx, v] = AV_FACE[i];
+    const st = `--fbg:${AV_BG[i % AV_BG.length]};--fh:${(24000 / v).toFixed(1)}%;--ft:${(-100 * (chin + 12 - v) / v).toFixed(1)}%;--fl:${(50 - 100 * cx / v).toFixed(1)}%`;
+    return `<span class="face ${cls || ''}" style="${st}"><img src="${avSrc(av)}" alt="" loading="lazy"></span>`;
+  }
+  // on = online now, game = online and playing, recent = here in the last day, old = longer ago
+  function actState(p) {
+    if (p.online) return p.busy ? 'game' : 'on';
+    return p.seen && Date.now() - Date.parse(p.seen) < 86400000 ? 'recent' : 'old';
+  }
+  function actText(p, st, short) {
+    if (st === 'on') return t('frOnline');
+    if (st === 'game') return t('stInGame');
+    if (!p.seen) return t('frSeenLong');
+    const m = Math.max(1, Math.round((Date.now() - Date.parse(p.seen)) / 60000));
+    if (!short) return agoText(p.seen);
+    return m < 60 ? t('stM', { n: m }) : m < 1440 ? t('stH', { n: Math.round(m / 60) }) : m < 10080 ? t('stD', { n: Math.round(m / 1440) }) : t('frSeenLong');
+  }
+  const ST_RANK = { on: 0, game: 1, recent: 2, old: 3 };
+  function withBusy(p) {
+    const o = S.live && S.live.online.find(x => x.id === p.id);
+    return o ? { ...p, online: true, busy: !!o.busy } : p;
+  }
+  const peopleSorted = list => list.map(withBusy).map((p, i) => ({ p, i, r: ST_RANK[actState(p)] })).sort((a, b) => a.r - b.r || a.i - b.i).map(x => x.p);
+  async function peopleLoad(force) {
+    if (!initData || S.pplBusy || (!force && S.ppl && Date.now() - S.ppl.at < 30000)) return;
+    S.pplBusy = true;
+    try { const r = await api('fr_list', { q: '', lang: S.lang }); S.ppl = { at: Date.now(), list: Array.isArray(r.list) ? r.list : [] }; }
+    catch (e) { if (!S.ppl) S.ppl = { at: Date.now(), list: [], err: true }; }
+    S.pplBusy = false;
+    if (S.screen === 'menu') storiesRefresh();
+  }
+  function storiesHTML() {
+    if (!initData) return '';
+    const P = S.ppl;
+    let body;
+    if (!P) body = '<span class="story sk"><span class="sring"></span></span>'.repeat(5);
+    else if (!P.list.length) body = `<span class="stempty">${t(P.err ? 'serverErr' : 'stNobody')}</span>`;
+    else body = peopleSorted(P.list).slice(0, 24).map(p => {
+      const st = actState(p), tx = actText(p, st, true);
+      return `<button class="story s-${st}" data-act="pview" data-id="${esc(p.id)}" aria-label="${esc(p.name)} — ${esc(tx)}"><span class="sring">${faceHTML(p.avatar)}${st === 'on' || st === 'game' ? '<i class="sdot"></i>' : ''}</span><b>${esc(p.name)}</b><small>${esc(tx)}</small></button>`;
+    }).join('');
+    return `<div class="stories" id="stories" aria-label="${t('stLabel')}">${body}</div>`;
+  }
+  function storiesRefresh() {
+    const el = document.getElementById('stories'); if (!el) return;
+    const x = el.scrollLeft; el.outerHTML = storiesHTML();
+    const n = document.getElementById('stories'); if (n) n.scrollLeft = x;
+  }
+
+  // 🔍 Search: anyone by name, with quick filters
+  function renderPeople() {
+    if (!initData) { app.innerHTML = `${top(t('pplTitle'))}<div class="loading">${t('ckNeedTg')}</div>`; return; }
+    const chip = S.pplChip || 'all';
+    app.innerHTML = `${top(t('pplTitle'))}
+      <div class="frsearch"><input id="pplq" type="search" maxlength="24" placeholder="${t('pplSearch')}" value="${esc(S.pplQ || '')}" autocomplete="off" enterkeyhint="search" aria-label="${t('pplSearch')}"></div>
+      <div class="pchips" role="tablist">${[['all', 'pplAll'], ['on', 'pplOn'], ['fr', 'pplFr']].map(([k, l]) => `<button role="tab" aria-selected="${chip === k}" class="${chip === k ? 'on' : ''}" data-act="pplchip" data-t="${k}">${t(l)}</button>`).join('')}</div>
+      <div id="ppllist">${pplListHTML()}</div>`;
+    const q = document.getElementById('pplq');
+    q.addEventListener('input', () => { S.pplQ = q.value; clearTimeout(S.pplT); S.pplT = setTimeout(pplSearch, 300); });
+    if (!S.pplRes || S.pplRes.q !== (S.pplQ || '')) pplSearch();
+  }
+  async function pplSearch() {
+    if (!initData) return;
+    const q = S.pplQ || '', my = S.pplSeq = (S.pplSeq || 0) + 1;
+    try { const r = await api('fr_list', { q, lang: S.lang }); if (my !== S.pplSeq) return; S.pplRes = { q, total: r.total | 0, list: Array.isArray(r.list) ? r.list : [] }; }
+    catch (e) { if (my === S.pplSeq) S.pplRes = { q, err: true, list: [] }; }
+    if (S.screen === 'people') { const el = document.getElementById('ppllist'); if (el) el.innerHTML = pplListHTML(); }
+  }
+  function pplListHTML() {
+    const R = S.pplRes, chip = S.pplChip || 'all';
+    if (!R) return `<div class="loading">…</div>`;
+    if (R.err) return `<div class="loading">${t('serverErr')}</div>`;
+    const list = peopleSorted(R.list).filter(p => chip === 'on' ? p.online : chip === 'fr' ? p.rel === 'friend' : true);
+    if (!list.length) return `<div class="frempty">${R.q ? t('frNoMatch') : chip === 'on' ? t('pplNoneOn') : chip === 'fr' ? t('frNoFriends') : t('frNobody')}</div>`;
+    return `<ul class="frlist pplist">${list.map(p => {
+      const st = actState(p);
+      return `<li class="frp"><button class="frwho" data-act="pview" data-id="${esc(p.id)}"><span class="pring s-${st}">${faceHTML(p.avatar)}${st === 'on' || st === 'game' ? '<i class="sdot"></i>' : ''}</span><span class="frname"><b>${esc(p.name || '—')}</b><small class="st-${st}">${esc(actText(p, st))}</small></span></button><span class="fracts">${relActHTML(p, p.rel, p.rid)}</span></li>`;
+    }).join('')}</ul>${chip === 'all' && R.total > R.list.length ? `<p class="muted small center">${t('frMore', { n: R.total - R.list.length })}</p>` : ''}`;
+  }
+
+  // Another player's profile
+  function pvOpen(id) {
+    if (!/^[0-9a-f]{12}$/.test(String(id || ''))) return;
+    haptic('selectionChanged');
+    S.pvFrom = S.screen === 'pview' ? S.pvFrom : S.screen;
+    S.pv = { id, tab: 'ach' };
+    stopTimers(); go('pview'); pvLoad();
+  }
+  async function pvLoad() {
+    const P = S.pv; if (!P || !initData) return;
+    try {
+      const r = await api('pf_view', { id: P.id, lang: S.lang });
+      if (S.pv !== P) return;
+      if (r.view && r.view.me) { S.pv = null; if (S.screen === 'pview') go('profile'); return; }
+      P.v = r.view; P.err = null;
+    } catch (e) { if (S.pv === P && !P.v) P.err = e.code === 'gone' || e.code === 'bad' ? 'gone' : 'net'; }
+    if (S.screen === 'pview' && S.pv === P) render();
+  }
+  function renderPView() {
+    const P = S.pv;
+    if (!P) { go('menu'); return; }
+    const v = P.v;
+    if (!v) {
+      app.innerHTML = `${top(t('pvTitle'))}${P.err ? `<div class="ckempty">${t(P.err === 'gone' ? 'frErrGone' : 'serverErr')}</div>${P.err === 'net' ? `<div class="actions"><button class="btn primary" data-act="pview" data-id="${esc(P.id)}">${t('retry')}</button></div>` : ''}` : '<div class="loading">…</div>'}`;
+      return;
+    }
+    const A = achvFrom(v.achv || {}, v.iq | 0), st = actState(v);
+    const c = (val, k) => `<span class="mcnt"><b>${val}</b><small>${k}</small></span>`;
+    let rel;
+    if (v.rel === 'friend') rel = `<button class="btn pvfr isfr" data-act="frrm" data-r="${esc(v.rid || '')}" data-n="${esc(v.name)}">✓ ${t('pvIsFriend')}</button>`;
+    else if (v.rel === 'received') rel = `<button class="btn pvfr add" data-act="fracc" data-r="${esc(v.rid || '')}">✓ ${t('frAccept')}</button>`;
+    else if (v.rel === 'sent') rel = `<button class="btn pvfr sent" data-act="frcan" data-r="${esc(v.rid || '')}">⏳ ${t('frSent')}</button>`;
+    else rel = `<button class="btn pvfr add" data-act="fradd" data-p="${esc(v.id)}">＋ ${t('frAdd')}</button>`;
+    const duel = st === 'on' ? `<button class="btn pvduel" data-act="frch" data-p="${esc(v.id)}" data-n="${esc(v.name)}">⚔️ ${t('pvDuel')}</button>` : '';
+    const tab = P.tab || 'ach';
+    const tabs = [['ach', t('achTitle')], ['res', t('pvResults')], ['games', t('games')]];
+    let body;
+    if (tab === 'res') body = pvResultsHTML(v, A);
+    else if (tab === 'games') body = pvGamesHTML(v);
+    else {
+      const L = A.list.slice().sort((a, b) => (b.done - a.done) || (b.cur / b.goal - a.cur / a.goal));
+      body = `<div class="pvachh"><span>${t('pvGot', { a: A.got, b: A.total })}</span><span class="xpbar gold"><i style="width:${Math.round(100 * A.got / A.total)}%"></i></span></div>
+        <ul class="pvbadges">${L.map(b => `<li class="${b.done ? 'done' : 'lock'} t-${b.tier}"><span class="pvmedal" aria-hidden="true"><span>${b.ic}</span></span><b>${t('bd_' + b.id)}</b><small>${b.done ? '✓' : b.cur + ' / ' + b.goal}</small></li>`).join('')}</ul>`;
+    }
+    app.innerHTML = `${top(t('pvTitle'))}
+      <section class="pvhead">
+        <span class="pvav s-${st}"><span class="sring">${faceHTML(v.avatar, 'xl')}</span><span class="pvlv">${t('lvl', { n: A.lv })}</span></span>
+        <div class="mecnts">${c(v.iq ? v.iq : '–', t('pvIq'))}${c(A.wins, t('hubWins'))}${c(v.friends | 0, t('pvFriends'))}</div>
+      </section>
+      <div class="pvname"><b>${esc(v.name)}</b><span class="pvst st-${st}">${st === 'on' || st === 'game' ? '● ' : ''}${esc(actText(v, st))}</span></div>
+      <div class="pvbtns">${duel}${rel}</div>
+      <div class="pvtabs" role="tablist">${tabs.map(([k, l]) => `<button role="tab" aria-selected="${tab === k}" class="${tab === k ? 'on' : ''}" data-act="pvtab" data-t="${k}">${l}</button>`).join('')}</div>
+      ${body}`;
+  }
+  function pvResultsHTML(v, A) {
+    const a = v.achv || {}, w = a.winsBy || {}, b = a.best || {};
+    const card = (cls, k, val, sub) => `<div class="pvres ${cls}"><small>${k}</small><b>${val}</b><small>${sub}</small></div>`;
+    const cards = [
+      v.iq ? card('r-iq', t('pfBestIq'), v.iq, t('full')) : '',
+      card('r-day', t('pvBestStreak'), a.dBest | 0, t('pvDays', { n: a.dDays | 0 })),
+      card('r-ck', t('ck'), w.ck | 0, t('hubWins')),
+      card('r-cs', t('cs'), w.cs | 0, t('hubWins')),
+      card('r-xo', t('xo'), w.xo | 0, t('hubWins')),
+      card('r-tn', t('pfTourneys'), a.tPlayed | 0, t('pvTnWon', { n: a.tWon | 0 })),
+      ...['geo', 'flag', 'map'].filter(m => b[m] > 0).map(m => card('r-' + m, t(m), b[m] + ' / 15', t('pvBest')))
+    ].join('');
+    return `<div class="pvgrid">${cards}</div>${!A.got && !(a.tests | 0) && !(a.games | 0) ? `<p class="muted small center">${t('pvNew')}</p>` : ''}`;
+  }
+  function pvGamesHTML(v) {
+    const G = Array.isArray(v.games) ? v.games : [];
+    if (!G.length) return `<div class="frempty">${t('pvNoGames')}</div>`;
+    return `<ul class="pvgames">${G.map(g => {
+      const res = g.res === 1 ? ['win', 'pvWin'] : g.res === -1 ? ['loss', 'pvLoss'] : ['draw', 'pvDraw'];
+      const opp = g.opp === 'bot' ? '🤖 ' + t('pvBot') : g.opp ? esc(g.opp) : t('pvOpp');
+      return `<li><span class="pvgic g-${esc(g.game)}" aria-hidden="true">${ICON[g.game] || ICON.games}</span><span class="frname"><b>${t(g.game) || g.game} · ${opp}</b><small>${agoText(g.at)}</small></span><span class="pvgres ${res[0]}">${t(res[1])}</span></li>`;
+    }).join('')}</ul>`;
   }
 
   /* ---------------- Character stage, level and badges ----------------
@@ -2809,9 +3002,8 @@
     return best;
   }
   // [{...badge, cur, goal, done}] and the level from experience points
-  function achvState() {
-    const A = S.achv; if (!A) return null;
-    const iq = bestIQ();
+  function achvState() { return S.achv ? achvFrom(S.achv, bestIQ()) : null; }
+  function achvFrom(A, iq) {
     const list = BADGES.map(b => { const [c, g] = b.v(A, iq); const cur = Math.max(0, c | 0); return { ...b, cur: Math.min(cur, g), goal: g, done: cur >= g }; });
     const got = list.filter(x => x.done).length;
     const xp = (A.tests | 0) * 20 + (A.dDays | 0) * 30 + (A.games | 0) * 10 + (A.wins | 0) * 25 + (A.tPlayed | 0) * 30 + (A.tWon | 0) * 100 + got * 50;
@@ -2824,7 +3016,7 @@
     S.achvBusy = true;
     try { const r = await api('pf_achv', { lang: S.lang }); S.achv = r.achv || {}; S.achvAt = Date.now(); } catch (e) { }
     S.achvBusy = false;
-    if (S.screen === 'menu') { const h = document.getElementById('hub'); if (h) h.outerHTML = hubHTML(); stageBind(); }
+    if (S.screen === 'menu') { const h = document.getElementById('hub'); if (h) h.outerHTML = hubHTML(); const f = document.getElementById('fy'); if (f) f.innerHTML = forYouHTML(); }
     else if (S.screen === 'profile' || S.screen === 'ach') render();
   }
   function stageHTML(av, size) {
@@ -2858,18 +3050,17 @@
       try { DO.start({ refresh_rate: 50 }); tg.onEvent('deviceOrientationChanged', () => onTilt((DO.beta || 0) * 180 / Math.PI, (DO.gamma || 0) * 180 / Math.PI)); } catch (e) { }
     } else window.addEventListener('deviceorientation', e => { if (e.beta != null) onTilt(e.beta, e.gamma || 0); });
   }
+  // Home: my picture in a story ring, three counts and the level bar (the full stage is on the Profile tab).
   function hubHTML() {
     const pf = S.pf; if (!pf) return '';
     const A = achvState();
-    const chip = (ic, v, k) => `<span class="hchip"><b>${ic} ${v}</b><small>${k}</small></span>`;
-    return `<button class="hub" id="hub" data-act="profile">
-      ${stageHTML(pf.avatar, 'sm')}
-      <span class="hubtx">
-        <span class="hubhi">${t('hubHi')}</span>
-        <b class="hubname">${esc(pf.nick)}</b>
-        <span class="lvrow"><span class="lvpill">${t('lvl', { n: A ? A.lv : '…' })}</span><span class="xpbar"><i style="width:${A ? A.pct : 0}%"></i></span></span>
-        <span class="hchips">${chip('🔥', A ? A.streak : '–', t('hubStreak'))}${chip('🏅', A ? A.got + '/' + A.total : '–', t('hubBadges'))}${chip('⚔️', A ? A.wins : '–', t('hubWins'))}</span>
-      </span></button>`;
+    const c = (act, v, k) => `<button class="mcnt" data-act="${act}"><b>${v}</b><small>${k}</small></button>`;
+    return `<section class="mestrip" id="hub">
+      <button class="mering" data-act="profile" aria-label="${t('pfTitle')}">${faceHTML(pf.avatar, 'lg')}</button>
+      <div class="mecol">
+        <div class="mecnts">${c('daily', A ? A.streak : '–', t('hubStreak'))}${c('ach', A ? A.got + '/' + A.total : '–', t('hubBadges'))}${c('games', A ? A.wins : '–', t('hubWins'))}</div>
+        <button class="mexp" data-act="profile"><span class="mexpt"><b>${esc(pf.nick)}</b><span class="lvpill">${t('lvl', { n: A ? A.lv : '…' })}</span><small>${A ? A.xp + ' / ' + A.to + ' XP' : ''}</small></span><span class="xpbar ig"><i style="width:${A ? A.pct : 0}%"></i></span></button>
+      </div></section>`;
   }
   // the professional "achievements" entry: progress ring + next badge
   function achBtnHTML(A) {
@@ -2971,7 +3162,7 @@
      A step whose button isn't on screen (e.g. "Start now" for someone who didn't create the room) is left out. */
   const TOURS = {
     profile: [['#bnav [data-k="menu"]', 'profile1']],
-    home: [['.hero2', 'home1'], ['#sec-geo', 'home2', 1], ['.glist .gcard', 'home3'], ['#bnav [data-k="board"]', 'home4'], ['#bnav [data-k="profile"]', 'home5']],
+    home: [['#stories', 'home1'], ['.hctl .srch', 'home2'], ['.fygrid', 'home3'], ['#bnav [data-k="test"]', 'home4'], ['#bnav [data-k="profile"]', 'home5']],
     games: [['.glist .gbtn.bot', 'games1'], ['.glist .gbtn.tn', 'games2'], ['.ghow', 'games3']],
     tn: [['.tncreate', 'tn1'], ['#tnopen', 'tn2']],
     pffr: [['.frcard', 'pf2'], ['.achbtn', 'pf3']],
@@ -3068,7 +3259,7 @@
   function render() {
     if (S.tour && S.tour.screen !== S.screen) tourClose(false);
     if (tg && tg.BackButton) { if (S.screen === 'menu' || S.screen === 'onboard') tg.BackButton.hide(); else tg.BackButton.show(); }
-    ({ onboard: renderOnboard, profile: renderProfile, menu: renderMenu, ach: renderAch, friends: renderFriends, inbox: renderInbox, mic: renderMic, daily: renderDaily, live: renderLive, lwatch: renderLiveWatch, intro: renderIntro, test: renderTest, result: renderResult, review: renderReview, about: renderAbout, board: renderBoard, ck: renderCk, drill: renderDrill, cs: renderCs, xo: renderXo, games: renderGames, tn: renderTn, watch: renderWatch })[S.screen]();
+    ({ onboard: renderOnboard, profile: renderProfile, menu: renderMenu, tests: renderTests, people: renderPeople, pview: renderPView, ach: renderAch, friends: renderFriends, inbox: renderInbox, mic: renderMic, daily: renderDaily, live: renderLive, lwatch: renderLiveWatch, intro: renderIntro, test: renderTest, result: renderResult, review: renderReview, about: renderAbout, board: renderBoard, ck: renderCk, drill: renderDrill, cs: renderCs, xo: renderXo, games: renderGames, tn: renderTn, watch: renderWatch })[S.screen]();
     bottomNav();
     chatRender();
     voiceSync();
@@ -3120,6 +3311,7 @@
       liveOutgoing(r.outgoing);
     } catch (e) { }
     if (S.screen === 'live') liveList();
+    else if (S.screen === 'menu') { peopleLoad(); if (!S.liveAt || Date.now() - S.liveAt > 30000) liveList(); }
     if (!lvTimer) liveSchedule(S.liveOut ? 2500 : liveFast() ? 4000 : 10000);
   }
   async function liveList() {
@@ -3127,7 +3319,7 @@
     S.lvListBusy = true;
     try {
       const r = await api('live_list', { lang: S.lang });
-      S.live = { n: r.n | 0, online: Array.isArray(r.online) ? r.online : [], shows: Array.isArray(r.shows) ? r.shows : [] }; S.lvErr = false;
+      S.live = { n: r.n | 0, online: Array.isArray(r.online) ? r.online : [], shows: Array.isArray(r.shows) ? r.shows : [] }; S.lvErr = false; S.liveAt = Date.now();
       for (const v of S.live.shows) {
         S.lvNames[v.id] = { w: v.w, b: v.b };
         const W = S.wg[v.id];
@@ -3137,6 +3329,7 @@
     S.lvListBusy = false;
     if (S.screen === 'live') liveRefresh();
     else if (S.screen === 'games') { const el = document.getElementById('lvcard'); if (el) el.outerHTML = liveCardHTML(); }
+    else if (S.screen === 'menu') { storiesRefresh(); const f = document.getElementById('fy'); if (f) f.innerHTML = forYouHTML(); }
     document.querySelectorAll('[data-lvn]').forEach(el => { el.textContent = liveSubText(); });
   }
   const liveSubText = () => (!S.live && initData && !S.lvListBusy && setTimeout(liveList, 0), 0) || S.live ? (S.live.n ? t('gmLiveN', { n: S.live.n }) : t('gmLiveBots')) : t('gmLiveSub');
@@ -4129,6 +4322,7 @@
     } else if (S.screen === 'watch') { tnShowRoom(); }
     else if (S.screen === 'lwatch') go('live');
     else if (S.screen === 'ach' || S.screen === 'friends') go('profile');
+    else if (S.screen === 'pview') { const f = S.pvFrom; S.pv = null; go(['people', 'friends', 'inbox', 'profile', 'ach'].includes(f) ? f : 'menu'); }
     else if (S.screen === 'live') go('games');
     else if (S.screen === 'tn' && S.tn) { const k = tnK(S.tn.game); S[k + 'Tab'] = 'tn'; S[k] = null; go(k); }
     else { stopTimers(); go('menu'); }
@@ -4192,6 +4386,11 @@
       case 'ckcopy': ckCopy(); break;
       case 'cknewgame': S.ck = null; S.ckLobby = null; render(); break;
       case 'games': stopTimers(); go('games'); break;
+      case 'tests': stopTimers(); go('tests'); break;
+      case 'people': go('people'); break;
+      case 'pview': pvOpen(b.dataset.id); break;
+      case 'pvtab': if (S.pv) { S.pv.tab = b.dataset.t; render(); } break;
+      case 'pplchip': S.pplChip = b.dataset.t; { const el = document.getElementById('ppllist'); if (el) el.innerHTML = pplListHTML(); } app.querySelectorAll('[data-act="pplchip"]').forEach(x => { const on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-selected', on); }); break;
       case 'cs': stopTimers(); S.csBoard = null; S.csLobby = null; go('cs'); break;
       case 'cslvl': S.csLevel = b.dataset.l; store.set('csLevel', S.csLevel); renderCs(); break;
       case 'cscolor': S.csColor = b.dataset.c; store.set('csColor', S.csColor); renderCs(); break;
