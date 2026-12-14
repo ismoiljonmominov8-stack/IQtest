@@ -2,6 +2,7 @@
 window.I18N = {
   uz: {
     title: 'IQ test',
+    frPopT: '{n} sizni do\'stlar ro\'yxatiga qo\'shmoqchi', frPopSub: 'Qabul qilsangiz, bir-biringizning onlayn holatini ko\'rasiz va o\'yinga chaqira olasiz.', frLater: 'Keyinroq', ntFrOkToast: '🤝 {n} do\'stlik taklifingizni qabul qildi!',
     ntTitle: 'Xabarlar', ntNews: 'Yangilik', ntOpen: 'Ochish', ntFrReq: '<b>{n}</b> sizni do\'stlar ro\'yxatiga qo\'shmoqchi', ntFrOk: '<b>{n}</b> do\'stlik taklifingizni qabul qildi 🤝',
     ntSeeReq: 'Ko\'rish', ntSeeFr: 'Do\'stlar', ntEmpty: 'Hozircha bildirishnoma yo\'q', ntEmptySub: 'Yangiliklar va do\'stlik so\'rovlari shu yerda paydo bo\'ladi.',
     frHow: 'Qanday ishlaydi?',
@@ -344,6 +345,7 @@ window.I18N = {
   },
   ru: {
     title: 'IQ-тест',
+    frPopT: '{n} хочет добавить вас в друзья', frPopSub: 'Если примете, будете видеть, кто онлайн, и сможете вызывать друг друга на игру.', frLater: 'Позже', ntFrOkToast: '🤝 {n} принял(а) вашу заявку в друзья!',
     ntTitle: 'Входящие', ntNews: 'Новость', ntOpen: 'Открыть', ntFrReq: '<b>{n}</b> хочет добавить вас в друзья', ntFrOk: '<b>{n}</b> принял(а) вашу заявку в друзья 🤝',
     ntSeeReq: 'Смотреть', ntSeeFr: 'Друзья', ntEmpty: 'Пока уведомлений нет', ntEmptySub: 'Здесь появятся новости и заявки в друзья.',
     frHow: 'Как это работает?',

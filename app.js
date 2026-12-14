@@ -2615,7 +2615,47 @@
      The unread number comes with the live ping (every 10 s). Opening the bell lists the last 30 days: news
      from the admin (sent to everyone) and personal notes (friend requests, accepted requests). */
   const bellBtn = () => initData ? `<button class="bell" data-act="inbox" aria-label="${t('ntTitle')}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>${S.ntUnread ? `<i class="bcount">${S.ntUnread > 9 ? '9+' : S.ntUnread}</i>` : ''}</button>` : '';
+  // Something new while the app is open: a friend request pops up here (no bot message then), an accepted
+  // request shows as a short message. What arrived while the app was closed is only in the bell.
+  async function ntWatch() {
+    if (!initData || S.ntWatching) return;
+    S.ntWatching = true;
+    try {
+      const r = await api('nt_list', { lang: S.lang });
+      const items = r.items || [], top = items.length ? items[0].id : 0;
+      if (S.ntMax == null) S.ntMax = top;               // first look after opening: nothing pops up
+      else {
+        const fresh = items.filter(it => it.id > S.ntMax).reverse();
+        S.ntMax = Math.max(S.ntMax, top);
+        for (const it of fresh) {
+          const d = it.data || {};
+          if (it.kind === 'fr_req' && d.rid) frPopup(d);
+          else if (it.kind === 'fr_ok') { toast(t('ntFrOkToast', { n: d.n || '—' })); frLoad(true); }
+        }
+      }
+    } catch (e) { }
+    S.ntWatching = false;
+  }
+  function frPopup(d) {
+    if (S.screen === 'test' || S.screen === 'onboard' || lvDone('fr:' + d.rid)) return;
+    if (document.querySelector('.sheet-bg.frin')) { (S.frQueue = S.frQueue || []).push(d); return; }
+    lvDoneAdd('fr:' + d.rid);
+    const bg = sheetOpen('frin', `<div class="sheet" role="alertdialog" aria-modal="true" aria-labelledby="frI"><img class="lvinav" src="${avSrc(d.av | 0)}" alt=""><h2 id="frI"></h2><p>${t('frPopSub')}</p>
+      <div class="lvans"><button class="btn primary" data-a="1">✓ ${t('frAccept')}</button><button class="btn ghost" data-a="0">${t('frDecline')}</button></div>
+      <button class="btn ghost wide frlater" data-a="x">${t('frLater')}</button></div>`);
+    bg.querySelector('h2').textContent = t('frPopT', { n: d.n || '—' });
+    haptic('notificationOccurred', 'success'); SFX.play('ding');
+    bg.addEventListener('click', e => {
+      const a = e.target.closest('[data-a]'); if (!a) return;
+      sheetClose('.frin');
+      if (a.dataset.a === '1') frDo('fr_set', { rid: d.rid, do: 'accept' }, 'frNowFriends');
+      else if (a.dataset.a === '0') frDo('fr_set', { rid: d.rid, do: 'decline' });
+      else frLoad(true);
+      const next = (S.frQueue || []).shift(); if (next) setTimeout(() => frPopup(next), 400);
+    });
+  }
   function bellUpdate(n) {
+    if (n > (S.ntUnread || 0) || S.ntMax == null) ntWatch();
     if (n === S.ntUnread) return;
     S.ntUnread = n;
     document.querySelectorAll('.bell').forEach(b => { b.outerHTML = bellBtn(); });
@@ -2944,7 +2984,7 @@
     if (sc === 'menu') return 'home';
     if (sc === 'games') return 'games';
     if (sc === 'profile') return S.pf ? (store.get('tour_profile', false) ? 'pffr' : 'profile') : null;
-    if (sc === 'friends') return S.frTab !== 'all' || (S.frAll && !S.frAll.err) ? 'friends' : null;   // wait for the list
+    if (sc === 'friends') return S.frTab === 'all' && S.frAll && !S.frAll.err ? 'friends' : null;   // on "Hamma", once the list is there
     if (sc === 'ck' && !S.ck && !S.ckConn && S.ckTab === 'tn' && initData) return 'tn';
     if (sc === 'cs' && !S.cs && !S.csConn && S.csTab === 'tn' && initData) return 'tn';
     if (sc === 'xo' && !S.xo && !S.xoLocal && S.xoTab === 'tn' && initData) return 'tn';
