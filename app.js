@@ -376,7 +376,7 @@
       ${dailyCardHTML()}
       <div id="fy">${forYouHTML()}</div>
       <footer class="foot"><span class="muted small">${t('disclaimer')}</span></footer>`;
-    if (initData) { liveList(); peopleLoad(); }
+    homeFresh();
     if (S.pf && initData) { achvLoad(); if (!S.pfStats || Date.now() - S.pfStats.at > 60000) pfLoadStats(); }
   }
   function forYouHTML() {
@@ -957,7 +957,7 @@
       const el = document.getElementById('xolobby');
       if (el && S.screen === 'xo' && !S.xo && !S.xoLocal) el.innerHTML = tnTabHTML('xo');
     };
-    tick(); S.xoLobbyTimer = setInterval(tick, 4000);
+    tick(); S.xoLobbyTimer = setInterval(() => { if (!document.hidden && !isIdle()) tick(); }, 8000);
   }
   function renderXo() {
     const G = S.xo, L = S.xoLocal;
@@ -1334,7 +1334,7 @@
       const el = document.getElementById('cklobby');
       if (el && S.screen === 'ck' && !S.ck) el.innerHTML = tnTabHTML('ck');
     };
-    tick(); S.ckLobbyTimer = setInterval(tick, 4000);
+    tick(); S.ckLobbyTimer = setInterval(() => { if (!document.hidden && !isIdle()) tick(); }, 8000);
   }
 
   function ckTap(i) {
@@ -1795,7 +1795,7 @@
       const el = document.getElementById('cslobby');
       if (el && S.screen === 'cs' && !S.cs) el.innerHTML = tnTabHTML('cs');
     };
-    tick(); S.csLobbyTimer = setInterval(tick, 4000);
+    tick(); S.csLobbyTimer = setInterval(() => { if (!document.hidden && !isIdle()) tick(); }, 8000);
   }
   /* ---------------- Tournaments: waiting room, draw, bracket, chat ---------------- */
   // The server runs the tournament; the phone shows the room, opens my games and carries the chat.
@@ -2113,6 +2113,9 @@
     let fails = 0;
     try {
       while (watchWanted(id)) {
+        await spectateGap(S.wPollAt && S.wPollAt[id]);
+        if (!watchWanted(id)) break;
+        (S.wPollAt = S.wPollAt || {})[id] = Date.now();
         const cur = S.wg[id];
         try {
           const r = await ckApi(wKind() + '_state', { id, v: cur ? cur.v.version : -1 }, WAIT_MS);
@@ -2127,6 +2130,13 @@
         }
       }
     } finally { S.wPolls.delete(id); }
+  }
+  // Watching someone else's game: at most one board update every 2.5 s, none while the app is minimised
+  // (quick games and bot matches would otherwise make a server call for every single move).
+  async function spectateGap(lastAt) {
+    const wait = lastAt ? 2500 - (Date.now() - lastAt) : 0;
+    if (wait > 0) await new Promise(x => setTimeout(x, wait));
+    while (document.hidden) await new Promise(x => setTimeout(x, 3000));
   }
   // Board picture, white at the bottom, nothing clickable.
   function wBoardHTML(id) {
@@ -2806,7 +2816,7 @@
   }
 
   /* ---------------- People: the home row, search, and other players' profiles ----------------
-     The home row and search use fr_list (everyone with a profile, online first, then by last visit).
+     The home row comes with the regular check (live_ping with home), search uses fr_list: everyone with a profile, online first, then by last visit.
      "In a game" comes from the live list. A profile opens with pf_view: public counts only, and the IQ
      only when it is 100 or more (the server leaves it out otherwise). */
   const AV_BG = ['#E6ECF5', '#FCE4EF', '#E1EAFA', '#ECE4FA', '#E4F1E1', '#FFF3D1', '#FBE1DF', '#FFE9D9'];
@@ -2837,14 +2847,6 @@
     return o ? { ...p, online: true, busy: !!o.busy } : p;
   }
   const peopleSorted = list => list.map(withBusy).map((p, i) => ({ p, i, r: ST_RANK[actState(p)] })).sort((a, b) => a.r - b.r || a.i - b.i).map(x => x.p);
-  async function peopleLoad(force) {
-    if (!initData || S.pplBusy || (!force && S.ppl && Date.now() - S.ppl.at < 30000)) return;
-    S.pplBusy = true;
-    try { const r = await api('fr_list', { q: '', lang: S.lang }); S.ppl = { at: Date.now(), list: Array.isArray(r.list) ? r.list : [] }; }
-    catch (e) { if (!S.ppl) S.ppl = { at: Date.now(), list: [], err: true }; }
-    S.pplBusy = false;
-    if (S.screen === 'menu') storiesRefresh();
-  }
   function storiesHTML() {
     if (!initData) return '';
     const P = S.ppl;
@@ -3297,36 +3299,84 @@
   // challenges this phone already dealt with (kept across a reload, so an answered one isn't shown again)
   const lvDone = id => (store.get('lvDone', []) || []).includes(id);
   const lvDoneAdd = id => { const a = (store.get('lvDone', []) || []).filter(x => x !== id); a.push(id); store.set('lvDone', a.slice(-30)); };
+  /* How often the app asks the server "anything new for me?". Every call counts against the server's monthly
+     allowance, so the app asks less when nobody is touching it, while a game is on (challenges can't be taken
+     then) and not at all while it is minimised. Waiting for an answer to my own challenge stays fast. */
   let lvTimer = null;
-  const liveFast = () => S.screen === 'live' || S.screen === 'lwatch' || !!S.liveOut;
+  const IDLE_MS = 120000;                       // no touch, key or scroll this long = nobody is looking closely
+  let lastTouch = Date.now();
+  const isIdle = () => Date.now() - lastTouch > IDLE_MS;
+  const GAME_SCREENS = ['ck', 'cs', 'xo', 'tn', 'watch', 'test', 'dtest'];
+  ['pointerdown', 'keydown', 'wheel', 'touchstart'].forEach(ev => addEventListener(ev, () => {
+    const woke = isIdle(); lastTouch = Date.now();
+    if (woke && initData && Date.now() - (S.pingAt || 0) > 15000) liveTick();   // back from idle: catch up now
+  }, { passive: true, capture: true }));
+  // a challenge to me waits 40 s, so even the slowest pace leaves time to answer it
+  function liveDelay() {
+    if (S.liveOut) return 2500;                 // my challenge is waiting for an answer
+    if (S.screen === 'live' || S.screen === 'lwatch') return isIdle() ? 15000 : 5000;
+    if (playingNow()) return 30000;             // in a game or a test: a challenge can't be taken anyway
+    return isIdle() ? 20000 : 15000;
+  }
+  function playingNow() {
+    const G = S.screen === 'ck' ? S.ck : S.screen === 'cs' ? S.cs : S.screen === 'xo' ? S.xo : null;
+    return (G ? !G.over : false) || GAME_SCREENS.includes(S.screen) && !['ck', 'cs', 'xo'].includes(S.screen);
+  }
   function liveSchedule(ms) { clearTimeout(lvTimer); lvTimer = setTimeout(liveTick, ms); }
+  // the link this visit was opened with, for "where do players come from" (a game or tournament id is left out)
+  function srcOf(sp) {
+    const v = String(sp || '').toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 40);
+    if (!v) return 'direct';
+    if (/^(r|c)_[a-z0-9_]+$/.test(v)) return v;
+    return v.split('_')[0] === 'go' ? v : v.split('_')[0];
+  }
   async function liveTick() {
     if (!initData) return;
     if (document.visibilityState === 'hidden') { liveSchedule(10000); return; }
-    clearTimeout(lvTimer); lvTimer = null;
+    if (S.pingBusy) { S.pingAgain = true; return; }   // one is on its way: another follows it (the screen may have changed)
+    clearTimeout(lvTimer); lvTimer = null; S.pingAgain = false;
+    const home = S.screen === 'menu', withList = S.screen === 'live', src = S.srcSent ? undefined : srcOf(startParam());
+    S.pingBusy = true;
     try {
-      const r = await api('live_ping', { lang: S.lang });
+      const r = await api('live_ping', { lang: S.lang, home: home || undefined, list: withList || undefined, src });
+      S.pingAt = Date.now(); if (src) S.srcSent = true;
       liveIncoming(r.incoming);
       if (typeof r.unread === 'number') bellUpdate(r.unread);
       liveOutgoing(r.outgoing);
+      if (r.home) homeApply(r.home);
+      if (r.list) liveApply(r.list);
     } catch (e) { }
-    if (S.screen === 'live') liveList();
-    else if (S.screen === 'menu') { peopleLoad(); if (!S.liveAt || Date.now() - S.liveAt > 30000) liveList(); }
-    if (!lvTimer) liveSchedule(S.liveOut ? 2500 : liveFast() ? 4000 : 10000);
+    S.pingBusy = false;
+    if (S.pingAgain) { S.pingAgain = false; liveSchedule(0); }
+    else if (!lvTimer) liveSchedule(liveDelay());
+  }
+  // the home screen's players row and online count arrive with the regular check
+  function homeApply(h) {
+    if (h.people && Array.isArray(h.people.list)) S.ppl = { at: Date.now(), list: h.people.list };
+    if (h.live && Array.isArray(h.live.online)) { S.live = { n: h.live.n | 0, online: h.live.online, shows: S.live ? S.live.shows : [] }; S.liveAt = Date.now(); S.lvErr = false; }
+    if (S.screen === 'menu') { storiesRefresh(); const f = document.getElementById('fy'); if (f) f.innerHTML = forYouHTML(); }
+  }
+  // home opened: fresh enough data is kept, otherwise the next check comes now (one call brings everything)
+  function homeFresh() {
+    if (!initData) return;
+    if (!S.ppl || !S.liveAt || Date.now() - S.liveAt > 20000) liveTick();
   }
   async function liveList() {
     if (!initData || S.lvListBusy) return;
     S.lvListBusy = true;
-    try {
-      const r = await api('live_list', { lang: S.lang });
-      S.live = { n: r.n | 0, online: Array.isArray(r.online) ? r.online : [], shows: Array.isArray(r.shows) ? r.shows : [] }; S.lvErr = false; S.liveAt = Date.now();
-      for (const v of S.live.shows) {
-        S.lvNames[v.id] = { w: v.w, b: v.b };
-        const W = S.wg[v.id];
-        if (!W || v.version >= W.v.version) S.wg[v.id] = { v, at: Date.now() };
-      }
-    } catch (e) { S.lvErr = true; }
+    try { liveApply(await api('live_list', { lang: S.lang })); }
+    catch (e) { S.lvErr = true; S.lvListBusy = false; if (S.screen === 'live') liveRefresh(); }
     S.lvListBusy = false;
+  }
+  // a Live list from live_list, or from the regular check on the Live screen
+  function liveApply(r) {
+    if (!r) return;
+    S.live = { n: r.n | 0, online: Array.isArray(r.online) ? r.online : [], shows: Array.isArray(r.shows) ? r.shows : [] }; S.lvErr = false; S.liveAt = Date.now();
+    for (const v of S.live.shows) {
+      S.lvNames[v.id] = { w: v.w, b: v.b };
+      const W = S.wg[v.id];
+      if (!W || v.version >= W.v.version) S.wg[v.id] = { v, at: Date.now() };
+    }
     if (S.screen === 'live') liveRefresh();
     else if (S.screen === 'games') { const el = document.getElementById('lvcard'); if (el) el.outerHTML = liveCardHTML(); }
     else if (S.screen === 'menu') { storiesRefresh(); const f = document.getElementById('fy'); if (f) f.innerHTML = forYouHTML(); }
@@ -3521,7 +3571,10 @@
     S.lvPolling = id;
     let fails = 0;
     const here = () => S.screen === 'lwatch' && S.lvWatch === id;
+    let at = 0;
     while (here()) {
+      await spectateGap(at); at = Date.now();
+      if (!here()) break;
       const W = S.wg[id];
       if (W.v.status === 'over') break;
       try {
@@ -3563,7 +3616,8 @@
     return G && G.online && !G.over && G.status === 'active' && !G.bot && G.opp && initData ? G : null;
   };
   const vRid = () => Math.random().toString(36).slice(2, 10).padEnd(8, '0');
-  const vSleep = ms => new Promise(x => setTimeout(x, ms));
+  // a sleep the mic button can cut short (V.wake)
+  const vSleep = ms => new Promise(x => { const tm = setTimeout(() => { V.wake = null; x(); }, ms); V.wake = () => { clearTimeout(tm); V.wake = null; x(); }; });
   function vAudio() {
     let a = document.getElementById('vaudio');
     if (!a) { a = document.createElement('audio'); a.id = 'vaudio'; a.autoplay = true; a.setAttribute('playsinline', ''); document.body.appendChild(a); }
@@ -3717,7 +3771,8 @@
         if (e && (e.code === 'gone' || e.code === 'not_player' || e.code === 'bot')) { if (V.gid === gid) voiceStop(); break; }
         if (++fails > 20) break;
       }
-      await vSleep(V.state === 'connecting' ? 1200 : 2500);
+      // nobody's microphone on: the opponent switching theirs on is noticed within 8 s, at a third of the calls
+      await vSleep(V.state === 'connecting' ? 1200 : (V.mic || V.oppMic || V.pc) ? 2500 : document.hidden ? 15000 : 8000);
     }
   }
   async function vMicToggle() {
@@ -3735,6 +3790,7 @@
     vbarUpdate(); vPlay();
     api('voice_send', { id: V.gid, kind: 'mic', on: V.mic }).catch(() => { });
     vEnsure();
+    if (V.wake) V.wake();
   }
   function vMuteToggle() {
     V.mute = !V.mute;
@@ -4526,10 +4582,14 @@
   // Where the app was opened to go: a tournament invite (?tn= / startapp=tn_), a tournament game from a bot
   // message (?ck= / ?cs=), a section (?go=). Old friend-game links (startapp=ck_ / cs_) say that mode is gone.
   // Returns true if it went somewhere.
-  function routeStart() {
+  // the start parameter of the link the app was opened with (t.me/IQvsAIbot?startapp=...)
+  function startParam() {
     const ip = (window.Telegram && window.Telegram.WebView && window.Telegram.WebView.initParams) || {};
     const rawStart = () => { if (ip.tgWebAppStartParam) return String(ip.tgWebAppStartParam); const m = (location.hash + '&' + location.search).match(/[#?&]tgWebAppStartParam=([^&]*)/); try { return m ? decodeURIComponent(m[1]) : ''; } catch (e) { return ''; } };
-    const sp = (tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param) || rawStart();
+    return String((tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param) || rawStart() || '');
+  }
+  function routeStart() {
+    const sp = startParam();
     if (S.routed) return false;   // only once per opening
     S.routed = true;
     const q = new URLSearchParams(location.search);
