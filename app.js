@@ -332,12 +332,153 @@
       <div class="gc-head"><span class="gc-ic" aria-hidden="true">${ICON[k]}</span><span class="gc-tx"><b>${t(k)}</b><span>${t(k + 'Sub')}</span></span></div>
       <div class="gc-btns">
         <button class="gbtn bot" data-act="gplay" data-g="${k}" data-t="bot"><b><span aria-hidden="true">${botOn ? '▶' : '🤖'}</span> ${t(botOn ? 'gmContinue' : 'gmBot')}</b><small>${t('gmBotSub')}</small></button>
-        <button class="gbtn tn" data-act="gplay" data-g="${k}" data-t="tn"><b><span aria-hidden="true">🏆</span> ${t('gmTn')}</b><small>${t('gmTnSub')}</small></button>
+        ${k === 'xo' ? '' : `<button class="gbtn tn" data-act="gplay" data-g="${k}" data-t="tn"><b><span aria-hidden="true">🏆</span> ${t('gmTn')}</b><small>${t('gmTnSub')}</small></button>`}
         <button class="gbtn glv" data-act="glive" data-g="${k}"><b><i class="lvdot" aria-hidden="true"></i> ${t('gmLive')}</b><small data-lvn>${liveSubText()}</small></button>
       </div></div>`;
   }
   const tnStepsHTML = () => `<div class="ghow"><h3>${t('gmHowT')}</h3><ol>${[1, 2, 3].map(i => `<li><i aria-hidden="true">${i}</i><span><b>${t('gmS' + i + 't')}</b>${t('gmS' + i)}</span></li>`).join('')}</ol></div>`;
-  const modeSwitchHTML = (act, tab) => `<div class="gmode" role="tablist">${['bot', 'tn'].map(x => `<button role="tab" aria-selected="${x === tab}" class="m-${x}${x === tab ? ' on' : ''}" data-act="${act}" data-t="${x}"><span class="gm-ic" aria-hidden="true">${x === 'bot' ? '🤖' : '🏆'}</span><b>${t(x === 'bot' ? 'gmBot' : 'gmTn')}</b><small>${t(x === 'bot' ? 'gmBotSub' : 'gmTnSub')}</small></button>`).join('')}<button class="m-live" data-act="glive" data-g="${act.slice(0, 2)}"><span class="gm-ic" aria-hidden="true">🟢</span><b>${t('gmLive')}</b><small data-lvn>${liveSubText()}</small></button></div>`;
+  const modeSwitchHTML = (act, tab) => `<div class="gmode${act.startsWith('xo') ? ' two' : ''}" role="tablist">${(act.startsWith('xo') ? ['bot'] : ['bot', 'tn']).map(x => `<button role="tab" aria-selected="${x === tab}" class="m-${x}${x === tab ? ' on' : ''}" data-act="${act}" data-t="${x}"><span class="gm-ic" aria-hidden="true">${x === 'bot' ? '🤖' : '🏆'}</span><b>${t(x === 'bot' ? 'gmBot' : 'gmTn')}</b><small>${t(x === 'bot' ? 'gmBotSub' : 'gmTnSub')}</small></button>`).join('')}<button class="m-live" data-act="glive" data-g="${act.slice(0, 2)}"><span class="gm-ic" aria-hidden="true">🟢</span><b>${t('gmLive')}</b><small data-lvn>${liveSubText()}</small></button></div>`;
+
+  /* ---------------- Mind games (Boshqotirmalar) ----------------
+     Each game is its own file, mg/<id>.js, loaded the first time it is opened. It registers window.MG[id] with
+     mount(root, ctx) and plays its own levels; the app keeps the unlocked level and records each round. */
+  const MG_V = 1;
+  const MG_IDS = ['slide', 'rotate', 'memory', 'spot', 'simon', 'sort'];
+  const MG_ICON = {
+    slide: '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><path d="M15 17h5m-2-2 2 2-2 2"/></svg>',
+    rotate: '<svg viewBox="0 0 24 24"><rect x="4" y="4" width="11" height="11" rx="2"/><path d="M20 10a8 8 0 0 1-8 10m0 0 3-1m-3 1 1-3"/></svg>',
+    memory: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="8" height="12" rx="2"/><rect x="13" y="8" width="8" height="12" rx="2"/><circle cx="17" cy="14" r="2"/></svg>',
+    spot: '<svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="6"/><path d="m15 15 6 6M8 10h4"/></svg>',
+    simon: '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="3"/><rect x="13" y="3" width="8" height="8" rx="3"/><rect x="3" y="13" width="8" height="8" rx="3"/><rect x="13" y="13" width="8" height="8" rx="3"/></svg>',
+    sort: '<svg viewBox="0 0 24 24"><path d="M5 4v13a3 3 0 0 0 6 0V4M13 4v13a3 3 0 0 0 6 0V4"/><circle cx="8" cy="16" r="1.5"/><circle cx="16" cy="12" r="1.5"/></svg>'
+  };
+  const mgSaved = id => store.get('mg_' + id, null) || {};
+  function mgSectionHTML() {
+    return `<h2 class="sec" id="sec-mg">🧩 ${t('mgSection')}</h2>${enBarHTML()}<div class="mggrid">${MG_IDS.map(id => {
+      const lv = mgSaved(id).lv | 0;
+      return `<button class="mgt m-${id}" data-act="mg" data-g="${id}"><span class="mgic" aria-hidden="true">${MG_ICON[id]}</span><span class="mgtx"><b>${t('mg_' + id)}</b><small>${t('mg_' + id + 'Sub')}</small></span>${lv > 1 ? `<span class="mglv">${t('lvl', { n: lv })}</span>` : `<span class="mglv new">${t('mgNew')}</span>`}</button>`;
+    }).join('')}</div>`;
+  }
+  function mgLoad(id) {
+    if (window.MG && window.MG[id]) return Promise.resolve();
+    return new Promise((ok, no) => { const sc = document.createElement('script'); sc.src = `mg/${id}.js?v=${MG_V}`; sc.onload = () => (window.MG && window.MG[id] ? ok() : no()); sc.onerror = () => { sc.remove(); no(); }; document.head.appendChild(sc); });
+  }
+  function mgStop() { if (S.mgInst) { try { S.mgInst.destroy(); } catch (e) { /* ignore */ } S.mgInst = null; } }
+  function mgCtx(id) {
+    const key = 'mg_' + id, sv = mgSaved(id);
+    return {
+      lang: S.lang, level: Math.max(1, sv.lv | 0), best: sv.best || null,
+      save(o) { const x = mgSaved(id); x.best = o; store.set(key, x); },
+      done(r) {
+        if (!r) return;
+        const x = mgSaved(id), lv = Math.max(1, r.level | 0);
+        if (r.win && lv + 1 > (x.lv | 0)) x.lv = lv + 1;
+        x.plays = (x.plays | 0) + 1; store.set(key, x);
+        if (initData) api('pf_mg', { g: id, lv, win: !!r.win, score: Math.round(+r.score || 0) }).catch(() => { });
+      },
+      haptic(k) { if (k === 'light') haptic('impactOccurred', 'light'); else haptic('notificationOccurred', k === 'error' ? 'error' : 'success'); },
+      sound() { },
+      beforeRound: () => enPay()
+    };
+  }
+  /* Energy: each mind-game round costs 1 (the server counts: iq_energy). 3 to start, +1 every 20 minutes up to
+     the maximum. A friend who opens the app with my invite link and finishes a round fills me up and adds +1 to
+     my maximum (up to 10). Outside Telegram there is no account, so the games are simply free there. */
+  const EN_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>';
+  function enNow() {
+    const E = S.en; if (!E) return null;
+    const passed = Math.floor((Date.now() - E.got) / 1000);
+    let e = E.e, next = E.next ? E.next - passed : 0;
+    while (next <= 0 && e < E.max && E.next) { e++; next += 1200; }
+    if (e >= E.max) next = 0;
+    return { e, max: E.max, next, invites: E.invites | 0, id: E.id };
+  }
+  function enBarHTML() {
+    if (!initData) return '';
+    const N = enNow();
+    if (!N) return `<div class="enbar" id="enbar"><span class="enic">${EN_ICON.repeat(3)}</span><span class="entx">…</span></div>`;
+    const cells = Array.from({ length: N.max }, (_, i) => `<i class="${i < N.e ? 'on' : ''}">${EN_ICON}</i>`).join('');
+    const tx = N.e >= N.max ? t('enFull') : t('enNext', { t: fmtClock(N.next) });
+    return `<div class="enbar" id="enbar"><span class="enic${N.max > 5 ? ' many' : ''}" role="img" aria-label="${t('enAria', { e: N.e, m: N.max })}">${cells}</span><span class="entx"><b>${N.e} / ${N.max}</b><small>${tx}</small></span><button class="eninv" data-act="eninvite">＋ ${t('enInvite')}</button></div>`;
+  }
+  const fmtClock = sec => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+  function enApply(en) { if (en && typeof en.e === 'number') { S.en = { e: en.e, max: en.max | 0 || 3, next: en.next | 0, invites: en.invites | 0, id: en.id, got: Date.now() }; enRefresh(); } }
+  function enRefresh() {
+    const el = document.getElementById('enbar'); if (el) el.outerHTML = enBarHTML();
+    const sh = document.getElementById('ensheet'); if (sh) { const N = enNow(); const w = sh.querySelector('.enwait'); if (w && N) w.textContent = N.e > 0 ? t('enReady') : t('enNext', { t: fmtClock(N.next) }); }
+  }
+  async function enLoad(force) {
+    if (!initData || S.enBusy || (!force && S.en && Date.now() - S.en.got < 60000)) return;
+    S.enBusy = true;
+    try { enApply((await api('pf_en', { lang: S.lang })).en); } catch (e) { /* keep the old numbers */ }
+    S.enBusy = false;
+  }
+  // the bar counts down by itself while it is on screen
+  function enTick() {
+    clearInterval(S.enTimer);
+    S.enTimer = setInterval(() => {
+      if (!document.getElementById('enbar') && !document.getElementById('ensheet')) { clearInterval(S.enTimer); S.enTimer = null; return; }
+      if (!document.hidden) enRefresh();
+    }, 1000);
+  }
+  // pay one energy for a round: true = go ahead; false = none left (the sheet is shown)
+  async function enPay() {
+    if (!initData) return true;
+    if (S.enPaying) return false;
+    S.enPaying = true;
+    try {
+      const r = await api('pf_enuse', { lang: S.lang });
+      enApply(r.en);
+      if (r.en && r.en.ok) return true;
+      enSheet();
+      return false;
+    } catch (e) { return true; }   // a network hiccup shouldn't block a round
+    finally { S.enPaying = false; }
+  }
+  function enSheet() {
+    document.getElementById('ensheet')?.remove();
+    const N = enNow() || { e: 0, max: 3, next: 1200 };
+    const d = document.createElement('div');
+    d.id = 'ensheet'; d.className = 'enbg';
+    d.innerHTML = `<div class="ensh" role="dialog" aria-modal="true" aria-labelledby="enh"><span class="enbig" aria-hidden="true">${EN_ICON}</span><h2 id="enh">${t('enOutT')}</h2><p>${t('enOut')}</p><p class="enwait">${t('enNext', { t: fmtClock(N.next) })}</p><button class="btn primary" data-en="inv">＋ ${t('enInviteFull')}</button><button class="btn ghost" data-en="x">${t('enLater')}</button></div>`;
+    d.addEventListener('click', e => { const b = e.target.closest('[data-en]'); if (e.target === d || (b && b.dataset.en === 'x')) d.remove(); else if (b && b.dataset.en === 'inv') enInvite(); });
+    document.body.appendChild(d);
+    enTick();
+  }
+  async function enInvite() {
+    if (!S.en) await enLoad(true);
+    if (!S.en || !S.en.id) { toast(t('serverErr')); return; }
+    const link = `https://t.me/IQvsAIbot?startapp=r_${S.en.id}`, text = t('enShareText');
+    haptic('impactOccurred', 'light');
+    if (tg && tg.openTelegramLink) tg.openTelegramLink(`https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(text)}`);
+    else if (navigator.share) navigator.share({ text: text + ' ' + link }).catch(() => { });
+    else { try { await navigator.clipboard.writeText(link); toast(t('ckCopied')); } catch (e) { toast(link); } }
+  }
+  async function mgStart(id) {
+    if (!MG_IDS.includes(id) || S.mgStarting) return;
+    S.mgStarting = true;
+    const ok = await enPay();
+    S.mgStarting = false;
+    if (!ok) return;
+    S.mgId = id; stopTimers(); go('mg');
+  }
+
+  function renderMG() {
+    mgStop();
+    const id = S.mgId;
+    app.innerHTML = `${top(t('mg_' + id))}${enBarHTML()}<div id="mgroot" class="mgroot"><div class="loading">…</div></div>`;
+    if (initData) { enLoad(); enTick(); }
+    mgLoad(id).then(() => {
+      const root = document.getElementById('mgroot');
+      if (S.screen !== 'mg' || S.mgId !== id || !root) return;
+      root.innerHTML = '';
+      try { S.mgInst = window.MG[id].mount(root, mgCtx(id)); }
+      catch (e) { root.innerHTML = `<div class="ckempty">${t('mgErr')}</div>`; }
+    }, () => {
+      const root = document.getElementById('mgroot');
+      if (root && S.screen === 'mg') root.innerHTML = `<div class="ckempty">${t('mgErr')}</div><div class="actions"><button class="btn primary" data-act="mg" data-g="${id}">${t('retry')}</button></div>`;
+    });
+  }
 
   // All tests and quizzes in one place (the "Testlar" tab).
   const testsHTML = () => {
@@ -349,21 +490,25 @@
         <span class="hgo">${ICON.go}</span>
         <i class="spk k1" aria-hidden="true">${SPARK}</i><i class="spk k2" aria-hidden="true">${SPARK}</i><i class="spk k3" aria-hidden="true">${SPARK}</i>
       </button>
+      <button class="qlink" data-act="intro" data-m="quick"><span aria-hidden="true">⚡</span> ${t('quickLink')}</button>
       <div class="plist">
-        ${pill('c-quick', 'intro', 'data-m="quick"', 'quick', t('quick'), t('quickShort'))}
         ${pill('c-drill', 'drill', '', 'drill', t('practice'), t('practiceMeta'))}
         ${pill('c-guide', 'about', '', 'guide', t('guide'), t('guideMeta'))}
       </div>
-      <h2 class="sec" id="sec-geo">${t('geoSection')}</h2>
+      ${mgSectionHTML()}
+      <div class="plist" id="sec-geo"><details class="geobox"${S.geoOpen ? ' open' : ''}><summary class="nav pill c-geoall"><span class="ic">${ICON.geo}</span><span class="tx"><span class="ct">${t('geoAll')}</span><span class="cm">${t('geoAllSub')}</span></span>${ICON.go}</summary>
       <div class="plist">
         ${pill('c-geo', 'intro', 'data-m="geo"', 'geo', t('geo'), t('geoShort'))}
         ${pill('c-flag', 'intro', 'data-m="flag"', 'flag', t('flag'), t('flagShort'))}
         ${pill('c-map', 'intro', 'data-m="map"', 'map', t('map'), t('mapShort'))}
-      </div>`;
+      </div></details></div>`;
   };
   function renderTests() {
     app.innerHTML = `${top(t('tabTests'))}<p class="lead">${t('testsLead')}</p>${testsHTML()}
       <footer class="foot"><span class="muted small">${t('disclaimer')}</span></footer>`;
+    const gb = app.querySelector('.geobox');
+    if (gb) gb.addEventListener('toggle', () => { S.geoOpen = gb.open; });
+    if (initData) { enLoad(); enTick(); }
   }
   // Home (Instagram style): who is around (active first), me, today's challenge, and four doors.
   // Every test is in the Testlar tab, every game in O'yinlar; the 🔍 button finds anyone by name.
@@ -3261,7 +3406,8 @@
   function render() {
     if (S.tour && S.tour.screen !== S.screen) tourClose(false);
     if (tg && tg.BackButton) { if (S.screen === 'menu' || S.screen === 'onboard') tg.BackButton.hide(); else tg.BackButton.show(); }
-    ({ onboard: renderOnboard, profile: renderProfile, menu: renderMenu, tests: renderTests, people: renderPeople, pview: renderPView, ach: renderAch, friends: renderFriends, inbox: renderInbox, mic: renderMic, daily: renderDaily, live: renderLive, lwatch: renderLiveWatch, intro: renderIntro, test: renderTest, result: renderResult, review: renderReview, about: renderAbout, board: renderBoard, ck: renderCk, drill: renderDrill, cs: renderCs, xo: renderXo, games: renderGames, tn: renderTn, watch: renderWatch })[S.screen]();
+    if (S.screen !== 'mg') mgStop();
+    ({ mg: renderMG, onboard: renderOnboard, profile: renderProfile, menu: renderMenu, tests: renderTests, people: renderPeople, pview: renderPView, ach: renderAch, friends: renderFriends, inbox: renderInbox, mic: renderMic, daily: renderDaily, live: renderLive, lwatch: renderLiveWatch, intro: renderIntro, test: renderTest, result: renderResult, review: renderReview, about: renderAbout, board: renderBoard, ck: renderCk, drill: renderDrill, cs: renderCs, xo: renderXo, games: renderGames, tn: renderTn, watch: renderWatch })[S.screen]();
     bottomNav();
     chatRender();
     voiceSync();
@@ -4380,6 +4526,7 @@
     else if (S.screen === 'ach' || S.screen === 'friends') go('profile');
     else if (S.screen === 'pview') { const f = S.pvFrom; S.pv = null; go(['people', 'friends', 'inbox', 'profile', 'ach'].includes(f) ? f : 'menu'); }
     else if (S.screen === 'live') go('games');
+    else if (S.screen === 'mg') go('tests');
     else if (S.screen === 'tn' && S.tn) { const k = tnK(S.tn.game); S[k + 'Tab'] = 'tn'; S[k] = null; go(k); }
     else { stopTimers(); go('menu'); }
   }
@@ -4444,6 +4591,8 @@
       case 'games': stopTimers(); go('games'); break;
       case 'tests': stopTimers(); go('tests'); break;
       case 'people': go('people'); break;
+      case 'mg': mgStart(b.dataset.g); break;
+      case 'eninvite': enInvite(); break;
       case 'pview': pvOpen(b.dataset.id); break;
       case 'pvtab': if (S.pv) { S.pv.tab = b.dataset.t; render(); } break;
       case 'pplchip': S.pplChip = b.dataset.t; { const el = document.getElementById('ppllist'); if (el) el.innerHTML = pplListHTML(); } app.querySelectorAll('[data-act="pplchip"]').forEach(x => { const on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-selected', on); }); break;
@@ -4629,7 +4778,7 @@
     else if (g === 'inbox') { S.nt = null; go('inbox'); ntLoad(); }
     else if (g === 'friends') { S.frTab = null; go('friends'); }
     else if (g === 'profile') go(initData ? 'profile' : 'menu');
-    else if (g === 'geo') { const h = document.getElementById('sec-geo'); if (h) h.scrollIntoView({ block: 'start' }); }
+    else if (g === 'geo' || g === 'mg') { S.geoOpen = g === 'geo'; go('tests'); const h = document.getElementById('sec-' + g); if (h) h.scrollIntoView({ block: 'start' }); }
     else return false;
     return true;
   }
