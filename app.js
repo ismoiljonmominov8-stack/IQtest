@@ -359,6 +359,14 @@
       return `<button class="mgt m-${id}" data-act="mg" data-g="${id}"><span class="mgic" aria-hidden="true">${MG_ICON[id]}</span><span class="mgtx"><b>${t('mg_' + id)}</b><small>${t('mg_' + id + 'Sub')}</small></span>${lv > 1 ? `<span class="mglv">${t('lvl', { n: lv })}</span>` : `<span class="mglv new">${t('mgNew')}</span>`}</button>`;
     }).join('')}</div>`;
   }
+  // Home: the same six games as a sideways strip, so they are one tap from the first screen.
+  function mgHomeHTML() {
+    return `<div class="fyhead"><h2>🧩 ${t('mgSection')}</h2><button class="fyall" data-act="mgall">${t('fyAll')}</button></div>
+      <div class="mgrow">${MG_IDS.map(id => {
+      const lv = mgSaved(id).lv | 0;
+      return `<button class="mgt mgs m-${id}" data-act="mg" data-g="${id}"><span class="mgic" aria-hidden="true">${MG_ICON[id]}</span><b>${t('mg_' + id)}</b>${lv > 1 ? `<span class="mglv">${t('lvl', { n: lv })}</span>` : `<span class="mglv new">${t('mgNew')}</span>`}</button>`;
+    }).join('')}</div>`;
+  }
   function mgLoad(id) {
     if (window.MG && window.MG[id]) return Promise.resolve();
     return new Promise((ok, no) => { const sc = document.createElement('script'); sc.src = `mg/${id}.js?v=${MG_V}`; sc.onload = () => (window.MG && window.MG[id] ? ok() : no()); sc.onerror = () => { sc.remove(); no(); }; document.head.appendChild(sc); });
@@ -460,6 +468,7 @@
     const ok = await enPay();
     S.mgStarting = false;
     if (!ok) return;
+    S.mgFrom = S.screen === 'menu' ? 'menu' : 'tests';
     S.mgId = id; stopTimers(); go('mg');
   }
 
@@ -520,6 +529,7 @@
       <p class="lead">${t('lead')}</p>`}
       ${dailyCardHTML()}
       <div id="fy">${forYouHTML()}</div>
+      <div id="mghome">${mgHomeHTML()}</div>
       <footer class="foot"><span class="muted small">${t('disclaimer')}</span></footer>`;
     homeFresh();
     if (S.pf && initData) { achvLoad(); if (!S.pfStats || Date.now() - S.pfStats.at > 60000) pfLoadStats(); }
@@ -3309,7 +3319,9 @@
      A step whose button isn't on screen (e.g. "Start now" for someone who didn't create the room) is left out. */
   const TOURS = {
     profile: [['#bnav [data-k="menu"]', 'profile1']],
-    home: [['#stories', 'home1'], ['.hctl .srch', 'home2'], ['.fygrid', 'home3'], ['#bnav [data-k="test"]', 'home4'], ['#bnav [data-k="profile"]', 'home5']],
+    home: [['#stories', 'home1'], ['.hctl .srch', 'home2'], ['.fygrid', 'home3'], ['.mgrow', 'mgh1'], ['#bnav [data-k="test"]', 'home4'], ['#bnav [data-k="profile"]', 'home5']],
+    mgh: [['.mgrow', 'mgh1']],
+    mg: [['.mggrid', 'mg1'], ['#enbar .enic', 'mg2'], ['#enbar .eninv', 'mg3']],
     games: [['.glist .gbtn.bot', 'games1'], ['.glist .gbtn.tn', 'games2'], ['.ghow', 'games3']],
     tn: [['.tncreate', 'tn1'], ['#tnopen', 'tn2']],
     pffr: [['.frcard', 'pf2'], ['.achbtn', 'pf3']],
@@ -3319,7 +3331,8 @@
   const tourEl = sel => { const el = document.querySelector(sel); if (!el) return null; const r = el.getBoundingClientRect(); return r.width > 4 && r.height > 4 ? el : null; };
   function tourWhich() {
     const sc = S.screen;
-    if (sc === 'menu') return 'home';
+    if (sc === 'menu') return store.get('tour_home', false) ? 'mgh' : 'home';
+    if (sc === 'tests') return 'mg';
     if (sc === 'games') return 'games';
     if (sc === 'profile') return S.pf ? (store.get('tour_profile', false) ? 'pffr' : 'profile') : null;
     if (sc === 'friends') return S.frTab === 'all' && S.frAll && !S.frAll.err ? 'friends' : null;   // on "Hamma", once the list is there
@@ -3395,7 +3408,7 @@
   // seen = true: finished or skipped, don't show this part again. false: the screen changed under it, show it next time.
   function tourClose(seen) {
     const T = S.tour; if (!T) return;
-    if (seen) store.set('tour_' + T.n, true);
+    if (seen) { store.set('tour_' + T.n, true); if (T.n === 'home') store.set('tour_mgh', true); }   // the home guide already shows the games strip
     S.tour = null; clearTimeout(tourT);
     const o = document.getElementById('tour'); if (o) o.remove();
     window.removeEventListener('resize', tourPlace);
@@ -4526,7 +4539,7 @@
     else if (S.screen === 'ach' || S.screen === 'friends') go('profile');
     else if (S.screen === 'pview') { const f = S.pvFrom; S.pv = null; go(['people', 'friends', 'inbox', 'profile', 'ach'].includes(f) ? f : 'menu'); }
     else if (S.screen === 'live') go('games');
-    else if (S.screen === 'mg') go('tests');
+    else if (S.screen === 'mg') go(S.mgFrom === 'menu' ? 'menu' : 'tests');
     else if (S.screen === 'tn' && S.tn) { const k = tnK(S.tn.game); S[k + 'Tab'] = 'tn'; S[k] = null; go(k); }
     else { stopTimers(); go('menu'); }
   }
@@ -4592,6 +4605,7 @@
       case 'tests': stopTimers(); go('tests'); break;
       case 'people': go('people'); break;
       case 'mg': mgStart(b.dataset.g); break;
+      case 'mgall': { S.geoOpen = false; go('tests'); const h = document.getElementById('sec-mg'); if (h) h.scrollIntoView({ block: 'start' }); break; }
       case 'eninvite': enInvite(); break;
       case 'pview': pvOpen(b.dataset.id); break;
       case 'pvtab': if (S.pv) { S.pv.tab = b.dataset.t; render(); } break;
