@@ -276,7 +276,7 @@
 
   // Inside Telegram the native Back button is used; in a normal browser we draw our own.
   const backBtn = () => inTg ? '' : `<button class="back" data-act="back" aria-label="${t('back')}">‹</button>`;
-  const top = title => `<header class="top">${backBtn()}<h1>${title}</h1>${themeBtn()}${langSwitch()}</header>`;
+  const top = title => `<header class="top">${backBtn()}<h1>${title}</h1>${CR_SCREENS.includes(S.screen) ? crChipHTML() : ''}${initData && CR_SCREENS.includes(S.screen) && S.cr ? '' : themeBtn()}${langSwitch()}</header>`;
 
   const ICON = {
     guide: '<svg viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/><path d="M9 8h7M9 12h5"/></svg>',
@@ -354,7 +354,7 @@
   };
   const mgSaved = id => store.get('mg_' + id, null) || {};
   function mgSectionHTML() {
-    return `<h2 class="sec" id="sec-mg">🧩 ${t('mgSection')}</h2>${enBarHTML()}<div class="mggrid">${MG_IDS.map(id => {
+    return `<h2 class="sec" id="sec-mg">🧩 ${t('mgSection')}</h2><div class="mggrid">${MG_IDS.map(id => {
       const lv = mgSaved(id).lv | 0;
       return `<button class="mgt m-${id}" data-act="mg" data-g="${id}"><span class="mgic" aria-hidden="true">${MG_ICON[id]}</span><span class="mgtx"><b>${t('mg_' + id)}</b><small>${t('mg_' + id + 'Sub')}</small></span>${lv > 1 ? `<span class="mglv">${t('lvl', { n: lv })}</span>` : `<span class="mglv new">${t('mgNew')}</span>`}</button>`;
     }).join('')}</div>`;
@@ -386,7 +386,7 @@
       },
       haptic(k) { if (k === 'light') haptic('impactOccurred', 'light'); else haptic('notificationOccurred', k === 'error' ? 'error' : 'success'); },
       sound() { },
-      beforeRound: () => enPay()
+      beforeRound: () => true   // mind games are free now (no energy)
     };
   }
   /* Energy: each mind-game round costs 1 (the server counts: iq_energy). 3 to start, +1 every 20 minutes up to
@@ -462,10 +462,141 @@
     else if (navigator.share) navigator.share({ text: text + ' ' + link }).catch(() => { });
     else { try { await navigator.clipboard.writeText(link); toast(t('ckCopied')); } catch (e) { toast(link); } }
   }
+  /* ---------------- Credits ----------------
+     Everyone starts with 1,000 🪙 (shown top right on Home and in the games). The server keeps the count:
+     a game vs the phone's bot holds 50 (XO 10) and gives 60% back on a win or draw; beating a person +100;
+     a friend who came through my link and played a game +500; tournaments 100 to enter, prizes 500/250/100;
+     the first open of each day tops a balance under 300 up to 300. At 0 only bot games are closed. */
+  const CR_SCREENS = ['ck', 'cs', 'xo', 'games', 'tn', 'live'];
+  const crFmt = n => String(Math.max(0, n | 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+  function crChipHTML() {
+    if (!initData) return '';
+    if (!S.cr) return '<button class="crchip" hidden></button>';   // filled in when the balance arrives
+    const c = S.cr.c | 0, pct = Math.max(3, Math.min(100, c / 10));
+    return `<button class="crchip${c < 50 ? ' low' : ''}" data-act="crsheet" aria-label="${esc(t('crAria', { n: crFmt(c) }))}"><span class="crcoin" aria-hidden="true">🪙</span><span class="crtx"><b>${crFmt(c)}</b><i class="crbar" aria-hidden="true"><i style="width:${pct}%"></i></i></span></button>`;
+  }
+  function crApply(cr) {
+    if (!cr || typeof cr.c !== 'number') return;
+    const prev = S.cr ? S.cr.c : null;
+    S.cr = { ...(S.cr || {}), ...cr };
+    if (typeof cr.wait === 'number') S.cr.fullAt = cr.wait > 0 ? Date.now() + cr.wait * 1000 : 0;
+    document.querySelectorAll('.crchip').forEach(el => { el.outerHTML = crChipHTML(); });
+    if (prev !== null && cr.c > prev && !cr.refill) crPop('+' + crFmt(cr.c - prev));
+    const sh = document.querySelector('#crsheet .crbig b'); if (sh) sh.textContent = crFmt(S.cr.c);
+    const w = document.getElementById('crwait'); if (w) w.textContent = crWaitText();
+  }
+  // credits below 1 000 come back to 1 000 after 24 hours (the server does it; this only shows the time left)
+  function crWaitText() {
+    const min = S.cr && S.cr.fullAt ? Math.ceil((S.cr.fullAt - Date.now()) / 60000) : 0;
+    return min > 0 ? t('crWait', { h: Math.floor(min / 60), m: min % 60 }) : '';
+  }
+  function crPop(txt) {
+    const el = document.querySelector('.crchip'); if (!el) { toast(txt + ' 🪙'); return; }
+    const p = document.createElement('span'); p.className = 'crpop'; p.textContent = txt;
+    el.appendChild(p); setTimeout(() => p.remove(), 1600);
+    haptic('notificationOccurred', 'success');
+  }
+  async function crLoad(force) {
+    if (!initData || S.crBusyLoad) return;
+    if (!force && S.crAt && Date.now() - S.crAt < 60000) return;
+    S.crBusyLoad = true;
+    try {
+      const r = await api('pf_cr', { lang: S.lang });
+      if (r && r.cr) { S.crAt = Date.now(); crApply(r.cr); if (r.cr.refill > 0) toast(t('crRefill', { n: crFmt(r.cr.refill) })); }
+    } catch (e) { }
+    S.crBusyLoad = false;
+  }
+  // A game against the phone's bot: it starts at once (no waiting for the network); the server holds its cost in the
+  // background. Too few credits: the sheet explains and no game starts.
+  function crStart(kind, make) {
+    const need = kind === 'xo' ? 10 : 50;
+    if (initData && S.cr && S.cr.c < need) { crSheet(kind); return; }
+    make();
+    const G = kind === 'ck' ? S.ck : kind === 'cs' ? S.cs : S.xoLocal;
+    if (!G || !initData) return;
+    const ref = Array.from(crypto.getRandomValues(new Uint8Array(12)), x => 'abcdefghijkmnpqrstuvwxyz23456789'[x % 32]).join('');
+    G.cr = ref;
+    if (S.cr) crApply({ c: S.cr.c - need });
+    G.crPaid = api('pf_crbot', { k: kind, ref }).then(r => {
+      const cr = r && r.cr;
+      if (cr && typeof cr.c === 'number') crApply({ c: cr.c });
+      if (!cr || !cr.ok) G.cr = 'free';
+    }).catch(() => { G.cr = 'free'; crLoad(true); });   // no connection: the game is not blocked
+  }
+  // a game against the bot ended: a win or draw gets part of the cost back
+  function crSettle(G) {
+    if (!G || !G.cr || !G.over || G.crDone) return;
+    G.crDone = true;
+    const res = G.over;
+    Promise.resolve(G.crPaid).then(() => G.cr === 'free' ? null : api('pf_crend', { ref: G.cr, res }))
+      .then(r => { if (r && r.cr && typeof r.cr.c === 'number') crApply({ c: r.cr.c }); }).catch(() => { });
+  }
+  function crAfterGames() {
+    crSettle(S.ck); crSettle(S.cs); crSettle(S.xoLocal);
+    // a game against a person just ended: the server may have added the win (+100)
+    const G = S.screen === 'ck' ? S.ck : S.screen === 'cs' ? S.cs : S.screen === 'xo' ? S.xo : null;
+    if (G && G.online && G.over && !G.crSeen) { G.crSeen = true; setTimeout(() => crLoad(true), 1500); }
+    if (S.screen === 'tn' && S.tn && S.crTnSeen !== S.tnId + S.tn.status) { S.crTnSeen = S.tnId + S.tn.status; setTimeout(() => crLoad(true), 1200); }
+  }
+  function crSheet(outKind) {
+    document.getElementById('crsheet')?.remove();
+    const c = S.cr ? S.cr.c : 0, need = outKind === 'xo' ? 10 : 50;
+    const d = document.createElement('div');
+    d.id = 'crsheet'; d.className = 'enbg';
+    d.innerHTML = `<div class="ensh crsh" role="dialog" aria-modal="true" aria-labelledby="crh">
+      <div class="crbig"><span aria-hidden="true">🪙</span><b>${crFmt(c)}</b></div>
+      <h2 id="crh">${t(outKind ? 'crOutT' : 'crTitle')}</h2>
+      ${outKind ? `<p>${t('crOut', { n: need })}</p>` : ''}
+      <p id="crwait" class="muted small">${crWaitText()}</p>
+      <ul class="crrules"><li>⚔️ ${t('crR2')}</li><li>📨 ${t('crR4')}</li><li>🏆 ${t('crR3')}</li><li>🤖 ${t('crR1')}</li><li>🎁 ${t('crR5')}</li></ul>
+      <button class="btn primary" data-cr="people">⚔️ ${t('crPlayPeople')}</button>
+      <button class="btn" data-cr="inv">📨 ${t('crInvite')}</button>
+      ${S.cr && S.cr.inv ? `<p class="muted small">${t('crInvites', { n: S.cr.inv })}</p>` : ''}
+      <button class="btn ghost" data-cr="x">${t('crClose')}</button></div>`;
+    d.addEventListener('click', e => {
+      const b = e.target.closest('[data-cr]');
+      if (e.target === d || (b && b.dataset.cr === 'x')) d.remove();
+      else if (b && b.dataset.cr === 'inv') crInvite();
+      else if (b && b.dataset.cr === 'people') { d.remove(); liveOpen(); }
+    });
+    document.body.appendChild(d);
+    crLoad(true);
+  }
+  async function crInvite() {
+    if (!S.cr || !S.cr.id) await crLoad(true);
+    if (!S.cr || !S.cr.id) { toast(t('serverErr')); return; }
+    const link = `https://t.me/IQvsAIbot?startapp=r_${S.cr.id}`, text = t('crShareText');
+    haptic('impactOccurred', 'light');
+    if (tg && tg.openTelegramLink) tg.openTelegramLink(`https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(text)}`);
+    else if (navigator.share) navigator.share({ text: text + ' ' + link }).catch(() => { });
+    else { try { await navigator.clipboard.writeText(link); toast(t('ckCopied')); } catch (e) { toast(link); } }
+  }
+  /* Tournament waiting room: invite people who have the app open right now (a pop-up on their phone). */
+  function tnInviteListHTML() {
+    const T = S.tn; if (!T || !initData) return '';
+    const inRoom = new Set(T.players.map(p => p.name));
+    const L = S.live ? S.live.online.filter(p => !p.busy && !inRoom.has(p.name)).slice(0, 8) : null;
+    const sent = S.tnInvSent || (S.tnInvSent = new Set());
+    const list = !L ? `<div class="loading small">…</div>` : !L.length ? `<p class="muted small">${t('tnInvNobody')}</p>`
+      : `<ul class="lvlist tninv">${L.map(p => `<li class="lvp"><img class="lvav" src="${avSrc(p.avatar)}" alt=""><span class="lvname"><b>${esc(p.name || '—')}</b><small><i class="lvst" aria-hidden="true"></i>${t('lvFree')}</small></span><button class="btn lvch" data-act="tninv" data-p="${esc(p.id)}" ${sent.has(S.tnId + p.id) ? 'disabled' : ''}>${sent.has(S.tnId + p.id) ? '✓ ' + t('tnInvSent') : '📨 ' + t('tnInvBtn')}</button></li>`).join('')}</ul>`;
+    return `<div id="tninvbox"><h2 class="sec">🟢 ${t('tnInvT')}</h2>${list}</div>`;
+  }
+  async function tnInvitePlayer(pid) {
+    const sent = S.tnInvSent || (S.tnInvSent = new Set());
+    if (!S.tnId || sent.has(S.tnId + pid)) return;
+    sent.add(S.tnId + pid);
+    const box = document.getElementById('tninvbox'); if (box) box.outerHTML = tnInviteListHTML();
+    try {
+      const r = await ckApi('tn_invite', { id: S.tnId, to: pid });
+      if (r && r.error && r.error !== 'sent') { sent.delete(S.tnId + pid); toast(t('tnInvErr_' + r.error) !== 'tnInvErr_' + r.error ? t('tnInvErr_' + r.error) : t('serverErr')); }
+      else { haptic('impactOccurred', 'light'); toast(t('tnInvDone')); }
+    } catch (e) { sent.delete(S.tnId + pid); toast(t('ckErrNet')); }
+    const b2 = document.getElementById('tninvbox'); if (b2) b2.outerHTML = tnInviteListHTML();
+  }
   async function mgStart(id) {
     if (!MG_IDS.includes(id) || S.mgStarting) return;
     S.mgStarting = true;
-    const ok = await enPay();
+    const ok = true;
     S.mgStarting = false;
     if (!ok) return;
     S.mgFrom = S.screen === 'menu' ? 'menu' : 'tests';
@@ -475,7 +606,7 @@
   function renderMG() {
     mgStop();
     const id = S.mgId;
-    app.innerHTML = `${top(t('mg_' + id))}${enBarHTML()}<div id="mgroot" class="mgroot"><div class="loading">…</div></div>`;
+    app.innerHTML = `${top(t('mg_' + id))}<div id="mgroot" class="mgroot"><div class="loading">…</div></div>`;
     if (initData) { enLoad(); enTick(); }
     mgLoad(id).then(() => {
       const root = document.getElementById('mgroot');
@@ -504,13 +635,13 @@
         ${pill('c-drill', 'drill', '', 'drill', t('practice'), t('practiceMeta'))}
         ${pill('c-guide', 'about', '', 'guide', t('guide'), t('guideMeta'))}
       </div>
-      ${mgSectionHTML()}
       <div class="plist" id="sec-geo"><details class="geobox"${S.geoOpen ? ' open' : ''}><summary class="nav pill c-geoall"><span class="ic">${ICON.geo}</span><span class="tx"><span class="ct">${t('geoAll')}</span><span class="cm">${t('geoAllSub')}</span></span>${ICON.go}</summary>
       <div class="plist">
         ${pill('c-geo', 'intro', 'data-m="geo"', 'geo', t('geo'), t('geoShort'))}
         ${pill('c-flag', 'intro', 'data-m="flag"', 'flag', t('flag'), t('flagShort'))}
         ${pill('c-map', 'intro', 'data-m="map"', 'map', t('map'), t('mapShort'))}
-      </div></details></div>`;
+      </div></details></div>
+      ${mgSectionHTML()}`;
   };
   function renderTests() {
     app.innerHTML = `${top(t('tabTests'))}<p class="lead">${t('testsLead')}</p>${testsHTML()}
@@ -523,16 +654,16 @@
   // Every test is in the Testlar tab, every game in O'yinlar; the 🔍 button finds anyone by name.
   function renderMenu() {
     app.innerHTML = `
-      <header class="top home"><span class="brand"><span class="brand-pet" aria-hidden="true"></span><b>Genius Games</b></span><div class="hctl">${initData ? `<button class="bell srch" data-act="people" aria-label="${t('pplTitle')}">${ICON.search}</button>` : ''}${bellBtn()}${langSwitch()}${initData ? '' : themeBtn()}</div></header>
+      <header class="top home${initData ? ' hascr' : ''}"><span class="brand"><span class="brand-pet" aria-hidden="true"></span><b>Genius Games</b></span><div class="hctl">${crChipHTML()}${initData ? `<button class="bell srch" data-act="people" aria-label="${t('pplTitle')}">${ICON.search}</button>` : ''}${bellBtn()}${langSwitch()}${initData ? '' : themeBtn()}</div></header>
       ${storiesHTML()}
       ${S.pf && initData ? hubHTML() : `<h1 class="big">${t('title')}</h1>
       <p class="lead">${t('lead')}</p>`}
       ${dailyCardHTML()}
       <div id="fy">${forYouHTML()}</div>
-      <div id="mghome">${mgHomeHTML()}</div>
       <footer class="foot"><span class="muted small">${t('disclaimer')}</span></footer>`;
     homeFresh();
     if (S.pf && initData) { achvLoad(); if (!S.pfStats || Date.now() - S.pfStats.at > 60000) pfLoadStats(); }
+    crLoad();
   }
   function forYouHTML() {
     const A = achvState(), on = S.live ? S.live.n : 0;
@@ -1000,6 +1131,7 @@
     const w = XO.winner(L.b);
     if (w === null) return false;
     L.over = w === 0 ? 'draw' : w === L.me ? 'win' : 'lose';
+    crSettle(L);
     L.sc[L.over === 'win' ? 'me' : L.over === 'lose' ? 'bot' : 'draw']++;
     haptic('notificationOccurred', L.over === 'win' ? 'success' : 'warning');
     setTimeout(() => FX.end(document.getElementById('xob'), L.over), 120);
@@ -1054,8 +1186,9 @@
     G.polling = true; let fails = 0;
     while (S.xo === G && !G.over) {
       try {
-        const r = await ckApi('xo_state', { id: G.id, v: G.version }, WAIT_MS);
+        const r = await ckApi('xo_state', { id: G.id, v: G.version, since: G.bot ? undefined : (S.gSince[G.id] || 0) }, WAIT_MS);
         if (S.xo !== G) break;
+        if (r.msgs && r.msgs.length) tnAddMsgs(G.id, r.msgs);
         fails = 0;
         if (r.error) break;
         if (r.game && (r.game.version !== G.version || r.game.status === 'over')) xoApply(G, r.game);
@@ -1386,7 +1519,7 @@
     while (S.screen === 'ck' && S.ck && S.ck.online && !S.ck.over) {
       const G = S.ck;
       try {
-        const r = await ckApi('ck_state', { id: G.id, v: G.version, since: G.tourney ? (S.gSince[G.id] || 0) : undefined }, WAIT_MS);
+        const r = await ckApi('ck_state', { id: G.id, v: G.version, since: G.bot ? undefined : (S.gSince[G.id] || 0) }, WAIT_MS);
         if (r.msgs && r.msgs.length) tnAddMsgs(G.id, r.msgs);
         fails = 0;
         if (S.ck === G && r.game) await ckApplyServer(r.game);
@@ -1859,7 +1992,7 @@
     while (S.screen === 'cs' && S.cs && S.cs.online && !S.cs.over) {
       const G = S.cs;
       try {
-        const r = await ckApi('cs_state', { id: G.id, v: G.version, since: G.tourney ? (S.gSince[G.id] || 0) : undefined }, WAIT_MS);
+        const r = await ckApi('cs_state', { id: G.id, v: G.version, since: G.bot ? undefined : (S.gSince[G.id] || 0) }, WAIT_MS);
         if (r.msgs && r.msgs.length) tnAddMsgs(G.id, r.msgs);
         fails = 0;
         if (S.cs === G && r.game) await csApplyServer(r.game);
@@ -2026,7 +2159,7 @@
       if (T.status === 'countdown' || T.status === 'running') haptic('notificationOccurred', 'success');
       if (T.status === 'over') haptic('notificationOccurred', tnIsMe(T, T.winner) ? 'success' : 'warning');
     }
-    if (S.screen === 'tn') tnRefresh(); else tnOthersRefresh();
+    if (S.screen === 'tn') { tnRefresh(); if (T.status === 'waiting' && (!S.liveAt || Date.now() - S.liveAt > 15000)) liveList().then(() => { const b = document.getElementById('tninvbox'); if (b) b.outerHTML = tnInviteListHTML(); }); } else tnOthersRefresh();
     if (S.screen === 'watch' && S.watch) { const box = document.getElementById('wbox'); if (box && tnFindGame(S.watch)) box.innerHTML = watchBoxHTML(); }
     tnMaybeOpen();
     chatRender();
@@ -2193,6 +2326,7 @@
       } else {
         head = `<div class="tnic" aria-hidden="true">⏳</div><b>${t('tnGather', { k: T.count, z: T.max || 8 })}</b><span>${t('tnWaitCreator')}</span>`;
       }
+      body += tnInviteListHTML();
       body += `<button class="tnbd" data-act="bdpick">🎨 ${t('bdWait')}</button>`;   // pick a board while waiting
       body += `<div class="ckact"><button class="btn ghost" data-act="tnleave">${t('tnLeave')}</button></div>`;
     } else if (T.status === 'cancelled') {
@@ -2637,14 +2771,13 @@
     if (ch === 'room') S.tnSince = Math.max(S.tnSince, max); else S.gSince[ch] = Math.max(S.gSince[ch] || 0, max);
     if (fresh) { haptic('impactOccurred', 'light'); chatRender(); }
   }
+  // Text chat (next to the mic): the tournament room, and any game against a person (not a bot).
   function chatCtx() {
-    return null;   // text chat removed (voice in 1-on-1 games instead); kept so old tournament code paths stay simple
-    // eslint-disable-next-line no-unreachable
-    if (!S.tnId || !S.tn || !TN_ON.includes(S.tn.status) || !S.tn.member) return null;
-    if (S.screen === 'tn') return { ch: 'room' };
-    const G = S.screen === 'ck' ? S.ck : S.screen === 'cs' ? S.cs : S.screen === 'xo' ? S.xo : null;
-    const conn = S.screen === 'ck' ? S.ckConn : S.csConn;
-    if (G && G.online && G.tourney === S.tnId && !G.over && !conn) return { ch: G.id, opp: G.opp };
+    if (!initData) return null;
+    if (S.screen === 'tn') return S.tnId && S.tn && TN_ON.includes(S.tn.status) && S.tn.member ? { ch: 'room' } : null;
+    const G = vGame();
+    const conn = S.screen === 'ck' ? S.ckConn : S.screen === 'cs' ? S.csConn : null;
+    if (G && !conn) return { ch: G.id, opp: G.opp, kind: S.screen };
     return null;
   }
   function chatEl() {
@@ -2666,6 +2799,12 @@
     el.querySelector('.tc-form').addEventListener('submit', e => { e.preventDefault(); chatSend(); });
     return el;
   }
+  // the voice bar sits just above the chat, whatever height the chat has (closed bar or open panel)
+  function chatHeight(el) {
+    if (S.chatObs || !window.ResizeObserver) return;
+    S.chatObs = new ResizeObserver(() => { if (el.offsetHeight) document.documentElement.style.setProperty('--chat-h', el.offsetHeight + 'px'); });
+    S.chatObs.observe(el);
+  }
   function chatRender(scroll) {
     const c = chatCtx();
     const el = c ? chatEl() : document.getElementById('tnchat');
@@ -2673,6 +2812,7 @@
     if (!el) return;
     el.hidden = !c;
     if (!c) return;
+    chatHeight(el);
     const arr = c.ch === 'room' ? S.tnMsgs : (S.gMsgs[c.ch] || []);
     const shown = arr.filter(m => m.me || !S.tnMute.has(m.n));
     const lastId = arr.length ? arr[arr.length - 1].id : 0, open = !!S.chatOpen[c.ch];
@@ -2708,7 +2848,7 @@
     if (text.length > 200) { toast(t('chatErr_too_long')); return; }
     S.chatBusy = true; el.querySelector('.tc-send').disabled = true;
     try {
-      const r = await ckApi('tn_say', { id: S.tnId, text, game_id: c.ch === 'room' ? undefined : c.ch });
+      const r = c.ch === 'room' ? await ckApi('tn_say', { id: S.tnId, text }) : await ckApi(c.kind + '_say', { id: c.ch, text });
       if (r.error) { toast(t('chatErr_' + r.error) !== 'chatErr_' + r.error ? t('chatErr_' + r.error) : t('ckErrNet')); return; }
       inp.value = '';
       if (r.msg) tnAddMsgs(c.ch, [r.msg]);
@@ -3319,9 +3459,7 @@
      A step whose button isn't on screen (e.g. "Start now" for someone who didn't create the room) is left out. */
   const TOURS = {
     profile: [['#bnav [data-k="menu"]', 'profile1']],
-    home: [['#stories', 'home1'], ['.hctl .srch', 'home2'], ['.fygrid', 'home3'], ['.mgrow', 'mgh1'], ['#bnav [data-k="test"]', 'home4'], ['#bnav [data-k="profile"]', 'home5']],
-    mgh: [['.mgrow', 'mgh1']],
-    mg: [['.mggrid', 'mg1'], ['#enbar .enic', 'mg2'], ['#enbar .eninv', 'mg3']],
+    home: [['#stories', 'home1'], ['.hctl .srch', 'home2'], ['.fygrid', 'home3'], ['#bnav [data-k="test"]', 'home4'], ['#bnav [data-k="profile"]', 'home5']],
     games: [['.glist .gbtn.bot', 'games1'], ['.glist .gbtn.tn', 'games2'], ['.ghow', 'games3']],
     tn: [['.tncreate', 'tn1'], ['#tnopen', 'tn2']],
     pffr: [['.frcard', 'pf2'], ['.achbtn', 'pf3']],
@@ -3331,8 +3469,7 @@
   const tourEl = sel => { const el = document.querySelector(sel); if (!el) return null; const r = el.getBoundingClientRect(); return r.width > 4 && r.height > 4 ? el : null; };
   function tourWhich() {
     const sc = S.screen;
-    if (sc === 'menu') return store.get('tour_home', false) ? 'mgh' : 'home';
-    if (sc === 'tests') return 'mg';
+    if (sc === 'menu') return 'home';
     if (sc === 'games') return 'games';
     if (sc === 'profile') return S.pf ? (store.get('tour_profile', false) ? 'pffr' : 'profile') : null;
     if (sc === 'friends') return S.frTab === 'all' && S.frAll && !S.frAll.err ? 'friends' : null;   // on "Hamma", once the list is there
@@ -3424,6 +3561,8 @@
     bottomNav();
     chatRender();
     voiceSync();
+    if (initData && CR_SCREENS.includes(S.screen) && !S.cr) crLoad();
+    crAfterGames();
     window.scrollTo(0, 0);
     tourHook();
   }
@@ -3686,7 +3825,9 @@
     S.liveIn = { ...i, until: Date.now() + i.left * 1000 };
     const bg = sheetOpen('lvin', `<div class="sheet" role="alertdialog" aria-modal="true" aria-labelledby="lvI"><img class="lvinav" src="${avSrc(i.avatar)}" alt=""><h2 id="lvI"></h2><p class="lvsec"></p>
       <div class="lvans"><button class="btn primary" data-a="1">✅ ${t('lvAccept')}</button><button class="btn ghost" data-a="0">${t('lvDecline')}</button></div></div>`);
-    bg.querySelector('h2').textContent = t('lvInT', { n: i.name || '—', g: lvIcon(i.game) + ' ' + t(i.game) });
+    // game 'tnck' / 'tncs' / 'tnxo' = an invite into the sender's tournament waiting room
+    const tnk = String(i.game).startsWith('tn') ? i.game.slice(2) : null;
+    bg.querySelector('h2').textContent = t(tnk ? 'tnInT' : 'lvInT', { n: i.name || '—', g: lvIcon(tnk || i.game) + ' ' + t(tnk || i.game) });
     const upd = () => {
       const L = S.liveIn; if (!L) return;
       const s = Math.max(0, Math.ceil((L.until - Date.now()) / 1000)), p = bg.querySelector('.lvsec');
@@ -3704,7 +3845,9 @@
     try {
       const r = await api('live_answer', { id: I.id, accept, lang: S.lang });
       if (accept && r.game) duelOpen(r.game);
-    } catch (e) { if (accept) toast(t(LV_ERR[e.code] || 'serverErr')); }
+      else if (accept && r.tn && r.tn.tourney) { sheetClose('.sheet-bg'); tnEnter(r.tid, r.tn); setTimeout(() => crLoad(true), 800); }
+      else if (accept && r.error) tnErr(r.error);
+    } catch (e) { if (!accept) return; if (String(I.game).startsWith('tn')) tnErr(e.code || 'net'); else toast(t(LV_ERR[e.code] || 'serverErr')); }
   }
   // Watching one bot match.
   function liveWatchBoxHTML() {
@@ -4579,8 +4722,8 @@
       case 'review': go('review'); break;
       case 'ck': stopTimers(); S.ckBoard = null; S.ckLobby = null; go('ck'); break;
       case 'cklvl': S.ckLevel = b.dataset.l; store.set('ckLevel', S.ckLevel); renderCk(); break;
-      case 'ckstart': ckNew(b.dataset.l, b.dataset.c); render(); break;
-      case 'ckagain': ckNew(S.ck.level, S.ck.color); render(); break;
+      case 'ckstart': { const l = b.dataset.l, c = b.dataset.c; crStart('ck', () => { ckNew(l, c); render(); }); break; }
+      case 'ckagain': { const l = S.ck.level, c = S.ck.color; crStart('ck', () => { ckNew(l, c); render(); }); break; }
       case 'ckcolor': S.ckColor = b.dataset.c; store.set('ckColor', S.ckColor); renderCk(); break;
       case 'cklevels': if (S.ck && !S.ck.over && S.ck.last) { confirmBox(t('ckQuitQ'), ok => { if (ok) { S.ck = null; render(); } }); } else { S.ck = null; render(); } break;
       case 'ckresign': {
@@ -4605,6 +4748,8 @@
       case 'tests': stopTimers(); go('tests'); break;
       case 'people': go('people'); break;
       case 'mg': mgStart(b.dataset.g); break;
+      case 'crsheet': crSheet(); break;
+      case 'tninv': tnInvitePlayer(b.dataset.p); break;
       case 'mgall': { S.geoOpen = false; go('tests'); const h = document.getElementById('sec-mg'); if (h) h.scrollIntoView({ block: 'start' }); break; }
       case 'eninvite': enInvite(); break;
       case 'pview': pvOpen(b.dataset.id); break;
@@ -4613,8 +4758,8 @@
       case 'cs': stopTimers(); S.csBoard = null; S.csLobby = null; go('cs'); break;
       case 'cslvl': S.csLevel = b.dataset.l; store.set('csLevel', S.csLevel); renderCs(); break;
       case 'cscolor': S.csColor = b.dataset.c; store.set('csColor', S.csColor); renderCs(); break;
-      case 'csstart': csNew(b.dataset.l, b.dataset.c); render(); break;
-      case 'csagain': csNew(S.cs.level, S.cs.color); render(); break;
+      case 'csstart': { const l = b.dataset.l, c = b.dataset.c; crStart('cs', () => { csNew(l, c); render(); }); break; }
+      case 'csagain': { const l = S.cs.level, c = S.cs.color; crStart('cs', () => { csNew(l, c); render(); }); break; }
       case 'cslevels': if (S.cs && !S.cs.over && S.cs.last) { confirmBox(t('ckQuitQ'), ok => { if (ok) { S.cs = null; render(); } }); } else { S.cs = null; render(); } break;
       case 'csresign': {
         const G = S.cs; if (!G) break;
@@ -4679,9 +4824,9 @@
       case 'bdpick': bdPicker(); break;
       case 'xotab': S.xoTab = b.dataset.t; clearInterval(S.xoLobbyTimer); S.xoLobbyTimer = null; renderXo(); tourHook(); break;
       case 'xolvl': S.xoLevel = b.dataset.l; store.set('xoLevel', S.xoLevel); renderXo(); break;
-      case 'xostart': xoLocalStart(); break;
+      case 'xostart': crStart('xo', () => xoLocalStart()); break;
       case 'xocell': if (S.xo) xoSend(Number(b.dataset.i)); else xoLocalTap(Number(b.dataset.i)); break;
-      case 'xoagain': xoLocalStart(true); break;
+      case 'xoagain': crStart('xo', () => xoLocalStart(true)); break;
       case 'xolevels': S.xoLocal = null; renderXo(); break;
       case 'xoresign': xoResign(); break;
       case 'sndtog': SFX.set(!SFX.on()); bdToolsRefresh(); SFX.play('ding'); break;
