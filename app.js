@@ -538,6 +538,38 @@
     if (G && G.online && G.over && !G.crSeen) { G.crSeen = true; setTimeout(() => crLoad(true), 1500); }
     if (S.screen === 'tn' && S.tn && S.crTnSeen !== S.tnId + S.tn.status) { S.crTnSeen = S.tnId + S.tn.status; setTimeout(() => crLoad(true), 1200); }
   }
+  // credit packs for Telegram Stars; the server fixes the real price and size (these are the labels)
+  const CR_PACKS = [[1, 500, 25], [2, 1500, 60], [3, 5000, 150]];
+  const crCanBuy = () => !!(initData && tg && tg.openInvoice && (!tg.isVersionAtLeast || tg.isVersionAtLeast('6.1')));
+  function crPacksHTML() {
+    if (!crCanBuy()) return '';
+    return `<div class="crpacks" role="group" aria-label="${t('crBuyT')}">${CR_PACKS.map(([n, c, s]) => `<button class="crpack" data-cr="buy" data-pack="${n}"><b>🪙 ${crFmt(c)}</b><span>${s} ⭐</span></button>`).join('')}</div>
+      <p class="muted small crterm">${t('crTermsNote')} <button class="crlink" data-cr="terms">${t('crTerms')}</button></p>
+      <p id="crterms" class="muted small" hidden>${t('crTermsText')}</p>`;
+  }
+  async function crBuy(pack) {
+    if (S.crBuying) return;
+    S.crBuying = true;
+    const before = S.cr ? S.cr.c : 0;
+    const done = () => { S.crBuying = false; };
+    try {
+      const r = await api('pf_buy', { pack });
+      if (!r || !r.link) throw new Error('no link');
+      tg.openInvoice(r.link, async status => {
+        done();
+        if (status === 'failed') { toast(t('crBuyFail')); return; }
+        if (status !== 'paid' && status !== 'pending') return;
+        toast(t('crBuyWait'));
+        // the credits arrive when Telegram tells the server: ask a few times
+        for (let i = 0; i < 8; i++) {
+          await new Promise(x => setTimeout(x, i ? 2000 : 800));
+          await crLoad(true);
+          if (S.cr && S.cr.c > before) { document.getElementById('crsheet')?.remove(); toast(t('crBought', { n: crFmt(S.cr.c) })); return; }
+        }
+      });
+      setTimeout(done, 4000);   // a client that never calls back must not leave the buttons dead
+    } catch (e) { done(); toast(t('crBuyFail')); }
+  }
   function crSheet(outKind) {
     document.getElementById('crsheet')?.remove();
     const c = S.cr ? S.cr.c : 0, need = outKind === 'xo' ? 10 : 50;
@@ -549,6 +581,7 @@
       ${outKind ? `<p>${t('crOut', { n: need })}</p>` : ''}
       <p id="crwait" class="muted small">${crWaitText()}</p>
       <ul class="crrules"><li>⚔️ ${t('crR2')}</li><li>📨 ${t('crR4')}</li><li>🏆 ${t('crR3')}</li><li>🤖 ${t('crR1')}</li><li>🎁 ${t('crR5')}</li></ul>
+      ${crPacksHTML()}
       <button class="btn primary" data-cr="people">⚔️ ${t('crPlayPeople')}</button>
       <button class="btn" data-cr="inv">📨 ${t('crInvite')}</button>
       ${S.cr && S.cr.inv ? `<p class="muted small">${t('crInvites', { n: S.cr.inv })}</p>` : ''}
@@ -557,6 +590,8 @@
       const b = e.target.closest('[data-cr]');
       if (e.target === d || (b && b.dataset.cr === 'x')) d.remove();
       else if (b && b.dataset.cr === 'inv') crInvite();
+      else if (b && b.dataset.cr === 'buy') crBuy(Number(b.dataset.pack));
+      else if (b && b.dataset.cr === 'terms') { const p = d.querySelector('#crterms'); p.hidden = !p.hidden; }
       else if (b && b.dataset.cr === 'people') { d.remove(); liveOpen(); }
     });
     document.body.appendChild(d);
