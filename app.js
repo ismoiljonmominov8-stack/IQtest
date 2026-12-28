@@ -463,16 +463,16 @@
     else { try { await navigator.clipboard.writeText(link); toast(t('ckCopied')); } catch (e) { toast(link); } }
   }
   /* ---------------- Credits ----------------
-     Everyone starts with 1,000 🪙 (shown top right on Home and in the games). The server keeps the count:
-     a game vs the phone's bot holds 50 (XO 10) and gives 60% back on a win or draw; beating a person +100;
-     a friend who came through my link and played a game +500; tournaments 100 to enter, prizes 500/250/100;
-     the first open of each day tops a balance under 300 up to 300. At 0 only bot games are closed. */
+     New players start with 100 🪙 (shown top right on Home and in the games). The server keeps the count:
+     a game vs the phone's bot holds 50 (XO 10) and gives 60% back on a win or draw; beating a person +40;
+     a friend who came through my link and played a game +500; tournaments 100 to enter, prizes 90/50/20 when 2+ people
+     played; a balance under 100 comes back to 100 after 24 hours. At 0 only bot games are closed. */
   const CR_SCREENS = ['ck', 'cs', 'xo', 'games', 'tn', 'live'];
   const crFmt = n => String(Math.max(0, n | 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
   function crChipHTML() {
     if (!initData) return '';
     if (!S.cr) return '<button class="crchip" hidden></button>';   // filled in when the balance arrives
-    const c = S.cr.c | 0, pct = Math.max(3, Math.min(100, c / 10));
+    const c = S.cr.c | 0, pct = Math.max(3, Math.min(100, c));   // full bar = the starting 100
     return `<button class="crchip${c < 50 ? ' low' : ''}" data-act="crsheet" aria-label="${esc(t('crAria', { n: crFmt(c) }))}"><span class="crcoin" aria-hidden="true">🪙</span><span class="crtx"><b>${crFmt(c)}</b><i class="crbar" aria-hidden="true"><i style="width:${pct}%"></i></i></span></button>`;
   }
   function crApply(cr) {
