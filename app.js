@@ -590,7 +590,7 @@
     const a = S.cr && S.cr.ad;
     if (!a) return '';
     if (a.left <= 0) return `<p class="muted small">${t('crAdNone')}</p>`;
-    return `<button class="btn primary" data-cr="ad"${S.adBusy ? ' disabled' : ''}>🎬 ${t('crAd', { n: a.add, left: a.left })}</button>`;
+    return `<button class="btn primary adbig" data-cr="ad"${S.adBusy ? ' disabled' : ''}>🎬 ${t('crAd', { n: a.add, left: a.left })}</button>`;
   }
   function crAdPaint() {
     const el = document.getElementById('crad'); if (!el) return;
@@ -629,9 +629,9 @@
       <h2 id="crh">${t(outKind ? 'crOutT' : 'crTitle')}</h2>
       ${outKind ? `<p>${t('crOut', { n: need })}</p>` : ''}
       <p id="crwait" class="muted small">${crWaitText()}</p>
-      <ul class="crrules"><li>⚔️ ${t('crR2')}</li><li>📨 ${t('crR4')}</li><li>🏆 ${t('crR3')}</li><li>🤖 ${t('crR1')}</li><li>🎁 ${t('crR5')}</li></ul>
       <div id="crad"></div>
       ${crPacksHTML()}
+      <ul class="crrules"><li>⚔️ ${t('crR2')}</li><li>📨 ${t('crR4')}</li><li>🏆 ${t('crR3')}</li><li>🤖 ${t('crR1')}</li><li>🎁 ${t('crR5')}</li></ul>
       <button class="btn primary" data-cr="people">⚔️ ${t('crPlayPeople')}</button>
       <button class="btn" data-cr="inv">📨 ${t('crInvite')}</button>
       ${S.cr && S.cr.inv ? `<p class="muted small">${t('crInvites', { n: S.cr.inv })}</p>` : ''}
