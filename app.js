@@ -484,6 +484,7 @@
     if (prev !== null && cr.c > prev && !cr.refill) crPop('+' + crFmt(cr.c - prev));
     const sh = document.querySelector('#crsheet .crbig b'); if (sh) sh.textContent = crFmt(S.cr.c);
     const w = document.getElementById('crwait'); if (w) w.textContent = crWaitText();
+    crAdPaint();
   }
   // credits below 1 000 come back to 1 000 after 24 hours (the server does it; this only shows the time left)
   function crWaitText() {
@@ -570,6 +571,54 @@
       setTimeout(done, 4000);   // a client that never calls back must not leave the buttons dead
     } catch (e) { done(); toast(t('crBuyFail')); }
   }
+  // rewarded video (AdsGram). The server says who sees the button, how many are left today and what one pays.
+  const AD_BLOCK = '68602';
+  let adSdk = null, adCtl = null, adTest = null;
+  function adLoad() {
+    if (window.Adsgram) return Promise.resolve();
+    if (!adSdk) adSdk = new Promise((ok, no) => {
+      const s = document.createElement('script'); s.src = 'https://sad.adsgram.ai/js/sad.min.js';
+      const fail = () => { adSdk = null; s.remove(); no(new Error('sdk')); };
+      const tm = setTimeout(fail, 10000);
+      s.onload = () => { clearTimeout(tm); window.Adsgram ? ok() : fail(); };
+      s.onerror = () => { clearTimeout(tm); fail(); };
+      document.head.appendChild(s);
+    });
+    return adSdk;
+  }
+  function crAdHTML() {
+    const a = S.cr && S.cr.ad;
+    if (!a) return '';
+    if (a.left <= 0) return `<p class="muted small">${t('crAdNone')}</p>`;
+    return `<button class="btn primary" data-cr="ad"${S.adBusy ? ' disabled' : ''}>🎬 ${t('crAd', { n: a.add, left: a.left })}</button>`;
+  }
+  function crAdPaint() {
+    const el = document.getElementById('crad'); if (!el) return;
+    const html = crAdHTML();
+    if (el.dataset.h !== html) { el.dataset.h = html; el.innerHTML = html; }
+    if (S.cr && S.cr.ad && S.cr.ad.left > 0) adLoad().catch(() => { });   // ready before the tap
+  }
+  async function crAd() {
+    const a = S.cr && S.cr.ad;
+    if (!a || a.left <= 0 || S.adBusy) return;
+    S.adBusy = true; crAdPaint();
+    try {
+      try {
+        await adLoad();
+        if (!adCtl || adTest !== !!a.test) { adTest = !!a.test; adCtl = window.Adsgram.init({ blockId: AD_BLOCK, debug: adTest }); }
+        await adCtl.show();   // resolves only when watched to the end
+      } catch (e) { toast(t('crAdFail')); return; }
+      const ref = Array.from(crypto.getRandomValues(new Uint8Array(12)), x => 'abcdefghijkmnpqrstuvwxyz23456789'[x % 32]).join('');
+      let r = null;
+      for (let i = 0; i < 3 && !r; i++) {   // the same ref: a repeated call pays once
+        if (i) await new Promise(x => setTimeout(x, 2000));
+        try { r = (await api('pf_crad', { ref })).cr || null; } catch (e) { }
+      }
+      if (r && r.ad) S.cr.ad = r.ad;
+      if (r && typeof r.c === 'number') crApply({ c: r.c });
+      if (r && r.ok) toast(t('crAdGot', { n: a.add })); else toast(t('crAdFail'));
+    } finally { S.adBusy = false; crAdPaint(); }
+  }
   function crSheet(outKind) {
     document.getElementById('crsheet')?.remove();
     const c = S.cr ? S.cr.c : 0, need = outKind === 'xo' ? 10 : 50;
@@ -581,6 +630,7 @@
       ${outKind ? `<p>${t('crOut', { n: need })}</p>` : ''}
       <p id="crwait" class="muted small">${crWaitText()}</p>
       <ul class="crrules"><li>⚔️ ${t('crR2')}</li><li>📨 ${t('crR4')}</li><li>🏆 ${t('crR3')}</li><li>🤖 ${t('crR1')}</li><li>🎁 ${t('crR5')}</li></ul>
+      <div id="crad"></div>
       ${crPacksHTML()}
       <button class="btn primary" data-cr="people">⚔️ ${t('crPlayPeople')}</button>
       <button class="btn" data-cr="inv">📨 ${t('crInvite')}</button>
@@ -591,10 +641,12 @@
       if (e.target === d || (b && b.dataset.cr === 'x')) d.remove();
       else if (b && b.dataset.cr === 'inv') crInvite();
       else if (b && b.dataset.cr === 'buy') crBuy(Number(b.dataset.pack));
+      else if (b && b.dataset.cr === 'ad') crAd();
       else if (b && b.dataset.cr === 'terms') { const p = d.querySelector('#crterms'); p.hidden = !p.hidden; }
       else if (b && b.dataset.cr === 'people') { d.remove(); liveOpen(); }
     });
     document.body.appendChild(d);
+    crAdPaint();
     crLoad(true);
   }
   async function crInvite() {
