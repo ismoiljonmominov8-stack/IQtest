@@ -572,7 +572,7 @@
     } catch (e) { done(); toast(t('crBuyFail')); }
   }
   // rewarded video (AdsGram). The server says who sees the button, how many are left today and what one pays.
-  const AD_BLOCK = '68602', AD_TEST_BLOCK = '68612';   // the real block, and the one on AdsGram's test platform
+  const AD_BLOCK = '68635', AD_TEST_BLOCK = '68612';   // the real block, and the one on AdsGram's test platform
   let adSdk = null, adCtl = null, adTest = null;
   function adLoad() {
     if (window.Adsgram) return Promise.resolve();
