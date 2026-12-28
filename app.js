@@ -572,7 +572,7 @@
     } catch (e) { done(); toast(t('crBuyFail')); }
   }
   // rewarded video (AdsGram). The server says who sees the button, how many are left today and what one pays.
-  const AD_BLOCK = '68602';
+  const AD_BLOCK = '68602', AD_TEST_BLOCK = '68612';   // the real block, and the one on AdsGram's test platform
   let adSdk = null, adCtl = null, adTest = null;
   function adLoad() {
     if (window.Adsgram) return Promise.resolve();
@@ -605,7 +605,7 @@
     try {
       try {
         await adLoad();
-        if (!adCtl || adTest !== !!a.test) { adTest = !!a.test; adCtl = window.Adsgram.init({ blockId: AD_BLOCK, debug: adTest }); }
+        if (!adCtl || adTest !== !!a.test) { adTest = !!a.test; adCtl = window.Adsgram.init({ blockId: adTest ? AD_TEST_BLOCK : AD_BLOCK, debug: adTest }); }
         await adCtl.show();   // resolves only when watched to the end
       } catch (e) { toast(t('crAdFail')); return; }
       const ref = Array.from(crypto.getRandomValues(new Uint8Array(12)), x => 'abcdefghijkmnpqrstuvwxyz23456789'[x % 32]).join('');
