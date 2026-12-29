@@ -250,12 +250,12 @@
 
   /* ---------------- Screens ---------------- */
   /* ---------- Theme: auto (Telegram) / light / dark ---------- */
-  const THEME_BG = { light: '#f4f1fc', dark: '#15122a' };
+  const THEME_BG = { light: '#0b0a09', dark: '#0b0a09' };
   function systemDark() {
     if (tg && tg.colorScheme) return tg.colorScheme === 'dark';
     return !!(window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
   }
-  const effectiveTheme = () => S.theme === 'auto' ? (systemDark() ? 'dark' : 'light') : S.theme;
+  const effectiveTheme = () => 'dark';   // one look: black and gold
   function applyTheme() {
     const th = effectiveTheme();
     document.documentElement.dataset.theme = th;
@@ -268,7 +268,7 @@
   }
   const SUN = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></svg>';
   const MOON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>';
-  const themeBtn = () => `<button class="theme-btn" data-act="theme" aria-label="${t(effectiveTheme() === 'dark' ? 'toLight' : 'toDark')}" title="${t(effectiveTheme() === 'dark' ? 'toLight' : 'toDark')}">${effectiveTheme() === 'dark' ? SUN : MOON}</button>`;
+  const themeBtn = () => '';
 
   function langSwitch() {
     return `<div class="lang" role="group">${['uz', 'ru'].map(l => `<button data-act="lang" data-l="${l}" class="${S.lang === l ? 'on' : ''}">${l.toUpperCase()}</button>`).join('')}</div>`;
@@ -742,12 +742,13 @@
   // Every test is in the Testlar tab, every game in O'yinlar; the 🔍 button finds anyone by name.
   function renderMenu() {
     app.innerHTML = `
-      <header class="top home${initData ? ' hascr' : ''}"><span class="brand"><span class="brand-pet" aria-hidden="true"></span><b>Genius Games</b></span><div class="hctl">${crChipHTML()}${initData ? `<button class="bell srch" data-act="people" aria-label="${t('pplTitle')}">${ICON.search}</button>` : ''}${bellBtn()}${langSwitch()}${initData ? '' : themeBtn()}</div></header>
-      ${storiesHTML()}
+      <header class="top home${initData ? ' hascr' : ''}"><span class="brand"><span class="brand-mark" aria-hidden="true">G<i>✦</i></span><b>Genius <em>Games</em></b></span><div class="hctl">${crChipHTML()}${initData ? `<button class="bell srch" data-act="people" aria-label="${t('pplTitle')}">${ICON.search}</button>` : ''}${bellBtn()}${langSwitch()}${initData ? '' : themeBtn()}</div></header>
+      <div class="homegrid${initData ? ' two' : ''}"><div class="homemain">
       ${S.pf && initData ? hubHTML() : `<h1 class="big">${t('title')}</h1>
       <p class="lead">${t('lead')}</p>`}
       ${dailyCardHTML()}
       <div id="fy">${forYouHTML()}</div>
+      </div>${initData ? `<div class="homeside">${storiesHTML()}</div>` : ''}</div>
       <footer class="foot"><span class="muted small">${t('disclaimer')}</span></footer>`;
     homeFresh();
     if (S.pf && initData) { achvLoad(); if (!S.pfStats || Date.now() - S.pfStats.at > 60000) pfLoadStats(); }
@@ -780,7 +781,7 @@
   let petSeed = 0;
   function pets() {
     app.querySelector('.pets')?.remove();
-    if (S.screen === 'onboard' || S.screen === 'tn') return;   // the room has its own characters
+    if (S.screen === 'onboard' || S.screen === 'tn' || S.screen === 'menu') return;   // the room has its own characters
     // Loading / waiting message: one big reading pair above the text.
     app.querySelectorAll('.loading').forEach(el => {
       if (!el.querySelector('.pet-big')) el.insertAdjacentHTML('afterbegin', '<div class="pet-big" aria-hidden="true"><div class="pet-read"></div></div>');
@@ -3240,12 +3241,13 @@
       const st = actState(p), tx = actText(p, st, true);
       return `<button class="story s-${st}" data-act="pview" data-id="${esc(p.id)}" aria-label="${esc(p.name)} — ${esc(tx)}"><span class="sring">${faceHTML(p.avatar)}${st === 'on' || st === 'game' ? '<i class="sdot"></i>' : ''}</span><b>${esc(p.name)}</b><small>${esc(tx)}</small></button>`;
     }).join('');
-    return `<div class="stories" id="stories" aria-label="${t('stLabel')}">${body}</div>`;
+    const now = P ? P.list.map(withBusy).filter(p => p.online).length : 0;
+    return `<aside class="stories" id="stories" aria-label="${t('stLabel')}"><div class="sthead"><i class="${now ? 'on' : ''}"></i>${t('stHead')}<em>${now}</em></div><div class="stlist">${body}</div></aside>`;
   }
   function storiesRefresh() {
     const el = document.getElementById('stories'); if (!el) return;
-    const x = el.scrollLeft; el.outerHTML = storiesHTML();
-    const n = document.getElementById('stories'); if (n) n.scrollLeft = x;
+    const l = el.querySelector('.stlist'), y = l ? l.scrollTop : 0; el.outerHTML = storiesHTML();
+    const n = document.querySelector('#stories .stlist'); if (n) n.scrollTop = y;
   }
 
   // 🔍 Search: anyone by name, with quick filters
@@ -3442,10 +3444,9 @@
     const c = (act, v, k) => `<button class="mcnt" data-act="${act}"><b>${v}</b><small>${k}</small></button>`;
     return `<section class="mestrip" id="hub">
       <button class="mering" data-act="profile" aria-label="${t('pfTitle')}">${faceHTML(pf.avatar, 'lg')}</button>
-      <div class="mecol">
-        <div class="mecnts">${c('daily', A ? A.streak : '–', t('hubStreak'))}${c('ach', A ? A.got + '/' + A.total : '–', t('hubBadges'))}${c('games', A ? A.wins : '–', t('hubWins'))}</div>
-        <button class="mexp" data-act="profile"><span class="mexpt"><b>${esc(pf.nick)}</b><span class="lvpill">${t('lvl', { n: A ? A.lv : '…' })}</span><small>${A ? A.xp + ' / ' + A.to + ' XP' : ''}</small></span><span class="xpbar ig"><i style="width:${A ? A.pct : 0}%"></i></span></button>
-      </div></section>`;
+      <button class="mexpt" data-act="profile"><b>${esc(pf.nick)}</b><span class="lvpill">${t('lvl', { n: A ? A.lv : '…' })}</span></button>
+      <div class="mecnts">${c('daily', A ? A.streak : '–', t('hubStreak'))}${c('ach', A ? A.got + '/' + A.total : '–', t('hubBadges'))}${c('games', A ? A.wins : '–', t('hubWins'))}</div>
+      <button class="mexp" data-act="profile"><small>${A ? A.xp + ' / ' + A.to + ' XP' : ''}</small><span class="xpbar gold"><i style="width:${A ? A.pct : 0}%"></i></span></button></section>`;
   }
   // the professional "achievements" entry: progress ring + next badge
   function achBtnHTML(A) {
@@ -3547,7 +3548,7 @@
      A step whose button isn't on screen (e.g. "Start now" for someone who didn't create the room) is left out. */
   const TOURS = {
     profile: [['#bnav [data-k="menu"]', 'profile1']],
-    home: [['#stories', 'home1'], ['.hctl .srch', 'home2'], ['.fygrid', 'home3'], ['#bnav [data-k="test"]', 'home4'], ['#bnav [data-k="profile"]', 'home5']],
+    home: [['#stories .sthead', 'home1'], ['.hctl .srch', 'home2'], ['.fygrid', 'home3'], ['#bnav [data-k="test"]', 'home4'], ['#bnav [data-k="profile"]', 'home5']],
     games: [['.glist .gbtn.bot', 'games1'], ['.glist .gbtn.tn', 'games2'], ['.ghow', 'games3']],
     tn: [['.tncreate', 'tn1'], ['#tnopen', 'tn2']],
     pffr: [['.frcard', 'pf2'], ['.achbtn', 'pf3']],

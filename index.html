@@ -1247,6 +1247,98 @@ header.top h1 + .bell{margin-right:2px}
 .pvgres.win{background:color-mix(in srgb,#1fbf75 16%,var(--card));color:#0e8f55}
 .pvgres.loss{background:color-mix(in srgb,#e8344a 14%,var(--card));color:#c0283a}
 @media (max-width:370px){.story{width:60px}.sring{width:56px;height:56px}.mering{width:68px;height:68px}.fytx b{font-size:15.5px}.pvbadges{grid-template-columns:repeat(3,minmax(0,1fr))}}
+
+/* ===== Black and gold (Dec 2026) ===== */
+:root,:root[data-theme=light],:root[data-theme=dark]{
+  color-scheme:dark;
+  --bg:#0b0a09;--card:#17130d;--card2:#241d12;--ink:#f7f1e3;--muted:#b0a48b;
+  --line:rgba(232,184,90,.22);--shadow:0 6px 18px rgba(0,0,0,.45);
+  --accent:#e9b654;--accent-ink:#241703;--purple:#e9b654;--blue:#e9b654;
+  --blob1:rgba(232,176,72,.13);--blob2:rgba(232,176,72,.06);--blob3:rgba(232,176,72,.09);
+  --pill-ink:#f7f1e3;
+  --gold:linear-gradient(180deg,#f8d78a,#e3ab44 60%,#c98d27);
+}
+.btn{border:1px solid var(--line)}
+.btn.primary,.chip.on,.eninv,.pvduel,.ghow li i,.bdsnd button{background:var(--gold);color:var(--accent-ink);border-color:transparent}
+.card,.tile,.opt,.hctl,.ckend,.enbar,.qlink{box-shadow:var(--shadow)}
+.hctl{background:none;box-shadow:none;padding:0}
+.hctl .lang,.hctl .bell,.hctl .srch,.crchip{background:var(--card);border:1px solid var(--line)}
+.hctl .bell,.hctl .srch{border-radius:50%}
+.lang button.on{background:var(--gold);color:var(--accent-ink)}
+.top.home .brand b{color:var(--ink);white-space:normal;font-size:17px;line-height:1.05;max-width:5em}
+.brand b em{font-style:normal;color:var(--accent)}
+.brand-mark{flex:none;position:relative;width:38px;height:38px;border-radius:12px;display:grid;place-items:center;background:#17130d;border:1px solid var(--line);font-size:23px;font-weight:900;color:var(--accent)}
+.brand-mark i{position:absolute;top:3px;right:4px;font-style:normal;font-size:10px}
+@media (max-width:370px){.brand-mark{width:32px;height:32px;font-size:19px}.top.home.hascr .hctl{gap:4px}.top.home.hascr .brand b{font-size:15px}}
+/* home: cards on the left, live players in a column on the right */
+.homegrid.two{display:grid;grid-template-columns:minmax(0,1fr) 78px;gap:8px;align-items:stretch;margin:0 -6px}
+.homeside{position:relative;min-height:420px}
+.homemain .mestrip{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-areas:"ring name" "ring cnts" "xp xp";gap:6px 10px;padding:12px;border-radius:22px;background:var(--card);border:1px solid var(--line);margin:0 0 12px}
+.homemain .mering{grid-area:ring;width:72px;height:72px;background:var(--gold);align-self:center}
+.homemain .mexpt{grid-area:name;display:flex;align-items:center;flex-wrap:wrap;gap:4px 6px;border:0;background:none;padding:0;color:var(--ink);font:inherit;text-align:left}
+.homemain .mexpt b{font-size:17px;max-width:100%}
+.homemain .mecnts{grid-area:cnts}
+.homemain .mcnt b{font-size:17px}.homemain .mcnt small{font-size:10px;white-space:normal;line-height:1.1;text-align:center}
+.homemain .mexp{grid-area:xp;gap:4px}
+.homemain .mexp small{font-size:11.5px;font-weight:700;color:var(--muted)}
+.lvpill,.xpbar i,.xpbar.ig i,.xpbar.gold i{background:var(--gold);color:#3a2500;box-shadow:none}
+.homemain .xpbar.gold{flex:none;width:100%;max-width:none;height:7px;background:var(--card2)}
+.dcard,.dcard.done{background:linear-gradient(135deg,#f6d58c,#dca647 55%,#b9821f);color:#2a1b02;box-shadow:0 8px 20px rgba(220,166,71,.22);gap:8px;padding:12px 10px}
+.homemain .dcard .dic{width:40px;height:40px;font-size:22px}
+.homemain .dcard .ct{font-size:15.5px}.homemain .dcard .cm{font-size:12px}
+.homemain .dcard .dgo{width:14px}
+.homemain .fyhead{gap:6px;flex-wrap:wrap}
+.homemain .fygrid{gap:8px}
+.homemain .fy,.fy.f-iq,.fy.f-quick,.fy.f-ck,.fy.f-cs{background:linear-gradient(150deg,#2a2113,#16120c 65%);border:1px solid var(--line);box-shadow:var(--shadow);color:var(--ink)}
+.homemain .fy{padding:11px;border-radius:20px;min-height:128px}
+.fyic{background:#1f180d;border-color:var(--line)}
+.fy svg{stroke:var(--accent)}
+.fytx b{font-size:15px}.fytx small{color:var(--muted);font-size:11px}
+.fychip{background:var(--card2);color:var(--accent)}
+.fychip.on{background:#123322;color:#4fe09a}
+.homeside .stories{position:absolute;inset:0;display:flex;flex-direction:column;gap:6px;margin:0;padding:8px 2px;overflow:hidden;border-radius:22px;background:var(--card);border:1px solid var(--line)}
+.sthead{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:3px;font-size:11.5px;font-weight:900}
+.sthead i{width:7px;height:7px;border-radius:50%;background:#6d6455}
+.sthead i.on{background:#ff5b4a}
+.sthead em{font-style:normal;background:var(--card2);border-radius:8px;padding:0 5px}
+.stlist{flex:1;min-height:0;overflow-y:auto;scrollbar-width:none;display:flex;flex-direction:column;align-items:center;gap:10px}
+.stlist::-webkit-scrollbar{display:none}
+.homeside .story{width:100%}.homeside .story b,.homeside .story small{max-width:72px}
+.homeside .sring{width:54px;height:54px}
+.homeside .stempty{font-size:11px;text-align:center}
+.sring>.face,.mering .face{border-color:#0b0a09}
+.s-on .sring,.s-on.pring,.pvav.s-on .sring,.s-recent .sring,.s-recent.pring,.pvav.s-recent .sring{background:var(--gold)}
+.s-recent .sring{opacity:.75}
+.sdot{border-color:var(--card)}
+.story.s-on small{color:#4fe09a}.story.s-game small{color:#ffb65c}
+/* tab bar */
+#bnav{background:var(--card);border:1px solid var(--line)}
+#bnav button.on{color:var(--accent)}
+#bnav button.on .bi{background:var(--gold);color:var(--accent-ink)}
+/* tests tab, game cards and sheets */
+.hero2,.plist .nav.pill,.gcard{background:linear-gradient(150deg,#2b2213,#17130d 70%);border:1px solid var(--line);box-shadow:var(--shadow);color:var(--ink)}
+.plist .nav.pill .ic{background:var(--gold);box-shadow:none}
+.plist .nav.pill .ic svg{stroke:#2a1b02}
+.hero2 .ct,.hero2 .cm{color:var(--ink);text-shadow:none}
+.hero2 .hic,.hero2 .hgo{background:var(--gold)}
+.hero2 .hic svg,.hero2 .hgo svg{stroke:#2a1b02}
+.gmode button.on,.bdopt.on,.tndecide .tnmore{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 14%,var(--card))}
+.bdprice{color:var(--accent)}
+.xm.x path{stroke:var(--accent)}
+.top.home,.top.home.hascr{gap:6px}
+.top.home.hascr .brand{gap:5px}
+.top.home.hascr .brand b{font-size:16px;max-width:none;overflow:visible;text-overflow:clip}
+.top.home .brand b em{display:block}
+.top.home .hctl{gap:4px}
+.top.home .hctl .bell{width:34px;height:34px;min-height:34px}
+.top.home .lang button{padding:5px 7px}
+.top.home .crchip{padding:4px 7px 4px 5px;gap:4px}
+.brand-mark{width:34px;height:34px;font-size:21px}
+@media (max-width:389px){.brand-mark{display:none}}
+.gc-ic{background:var(--gold)!important;box-shadow:none}
+.gc-ic svg{stroke:#2a1b02!important}
+.gbtn.bot{background:var(--card2);color:var(--ink);border:1px solid var(--line);box-shadow:none}
+.gbtn.tn{background:var(--gold);color:#2a1b02;box-shadow:0 4px 0 #8a6318}
 </style>
 </head>
 <body>
@@ -1255,10 +1347,10 @@ header.top h1 + .bell{margin-right:2px}
 </defs></svg>
 <main id="app"></main>
 <script src="gen.js?v=16"></script>
-<script src="i18n.js?v=53"></script>
+<script src="i18n.js?v=54"></script>
 <script src="ck.js?v=1"></script>
 <script src="ch.js?v=1"></script>
 <script src="xo.js?v=1"></script>
-<script src="app.js?v=61"></script>
+<script src="app.js?v=62"></script>
 </body>
 </html>
