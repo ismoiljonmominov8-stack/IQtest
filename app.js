@@ -238,7 +238,7 @@
   async function api(action, payload, ms) {
     const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), ms || 15000);
     try {
-      const r = await fetch(CONFIG.API_URL, {
+      const r = await fetch(CONFIG.API_URL + (action === 'pf_skin' ? 'skin' : ''), {   // buying styles has its own small function
         method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: ctl.signal,
         body: JSON.stringify(Object.assign({ action, initData }, payload))
       });
@@ -484,6 +484,7 @@
     if (prev !== null && cr.c > prev && !cr.refill) crPop('+' + crFmt(cr.c - prev));
     const sh = document.querySelector('#crsheet .crbig b'); if (sh) sh.textContent = crFmt(S.cr.c);
     const w = document.getElementById('crwait'); if (w) w.textContent = crWaitText();
+    if (Array.isArray(cr.own)) { store.set('bdown', cr.own); applyBoard(); }
     crAdPaint();
   }
   // credits below 1 000 come back to 1 000 after 24 hours (the server does it; this only shows the time left)
@@ -4701,28 +4702,54 @@
   }
 
   /* ---------------- Board styles ---------------- */
-  const BOARDS = ['classic', 'lav', 'marble', 'night', 'felt'];
-  const applyBoard = () => { const b = store.get('board', 'classic'); document.documentElement.dataset.board = BOARDS.includes(b) ? b : 'classic'; };
+  const BOARDS = ['classic', 'lav', 'marble', 'night', 'felt', 'samarkand', 'gold', 'sakura'];
+  const BD_PRICE = { samarkand: 300, gold: 600, sakura: 900 };   // bought with credits; the server charges its own price
+  const bdOwned = b => !BD_PRICE[b] || ((S.cr && S.cr.own) || store.get('bdown', [])).includes('bd:' + b);
+  const applyBoard = () => { const b = store.get('board', 'classic'); document.documentElement.dataset.board = BOARDS.includes(b) && bdOwned(b) ? b : 'classic'; };
   applyBoard();
   const bdToolsHTML = () => `<div class="bdtools"><button type="button" data-act="bdpick">🎨 ${t('bdBtn')}</button><button type="button" data-act="sndtog" aria-pressed="${SFX.on()}">${SFX.on() ? '🔊 ' + t('sndOn') : '🔇 ' + t('sndOff')}</button></div>`;
   function bdPicker() {
     if (document.querySelector('.sheet-bg')) return;
     const bg = document.createElement('div');
     bg.className = 'sheet-bg';
+    let ask = '', busy = false;   // ask = the locked style that was tapped once
     const draw = () => {
-      const cur = store.get('board', 'classic');
+      const cur = document.documentElement.dataset.board || 'classic';
       bg.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-labelledby="bdT"><h2 id="bdT">🎨 ${t('bdTitle')}</h2>
-        <div class="bdgrid">${BOARDS.map(b => `<button type="button" class="bdopt${b === cur ? ' on' : ''}" data-bd="${b}" aria-pressed="${b === cur}"><span class="bdprev" data-b="${b}">${[0, 1, 2, 3].map(r => [0, 1, 2, 3].map(c => `<i class="${(r + c) % 2 ? 'd' : 'l'}"></i>`).join('')).join('')}<b class="w"></b><b class="b"></b></span>${t('bd_' + b)}</button>`).join('')}</div>
+        <div class="bdgrid">${BOARDS.map(b => `<button type="button" class="bdopt${b === cur ? ' on' : ''}" data-bd="${b}" aria-pressed="${b === cur}"><span class="bdprev" data-b="${b}">${[0, 1, 2, 3].map(r => [0, 1, 2, 3].map(c => `<i class="${(r + c) % 2 ? 'd' : 'l'}"></i>`).join('')).join('')}<b class="w"></b><b class="b"></b></span>${t('bd_' + b)}${bdOwned(b) ? '' : `<small class="bdprice">${ask === b ? t('bdAgain') : '🔒 ' + BD_PRICE[b] + ' 🪙'}</small>`}</button>`).join('')}</div>
         <div class="bdsnd"><span>${t('sndLabel')}</span><button type="button" data-snd class="${SFX.on() ? '' : 'off'}">${SFX.on() ? '🔊 ' + t('sndOn') : '🔇 ' + t('sndOff')}</button></div>
         <button class="btn primary wide" data-bdclose>${t('bdDone')}</button></div>`;
     };
+    const redraw = () => { draw(); bg.querySelector('.sheet').style.transform = 'none'; };
+    const use = b => { store.set('board', b); applyBoard(); SFX.play('move'); haptic('selectionChanged'); redraw(); };
+    async function buy(b) {
+      if (busy) return;
+      if (!initData) { toast(t('bdTg')); return; }
+      if (ask !== b) { ask = b; haptic('selectionChanged'); redraw(); return; }   // second tap confirms
+      busy = true;
+      let r = null;
+      try { r = (await api('pf_skin', { item: 'bd:' + b })).cr || null; } catch (e) { }
+      busy = false; ask = '';
+      if (r && r.ok) {
+        const own = [...new Set([...((S.cr && S.cr.own) || store.get('bdown', [])), 'bd:' + b])];
+        if (typeof r.c === 'number') crApply({ c: r.c, own });
+        toast(t('bdBought')); use(b); return;
+      }
+      if (r && typeof r.c === 'number') { crApply({ c: r.c }); toast(t('bdPoor', { n: BD_PRICE[b] })); close(); crSheet(); return; }
+      toast(t('bdFail')); redraw();
+    }
     draw();
     document.body.appendChild(bg);
     requestAnimationFrame(() => bg.classList.add('open'));
+    if (initData) Promise.resolve(crLoad(true)).then(() => { if (bg.isConnected && !busy) redraw(); });
     const close = () => { bg.classList.remove('open'); setTimeout(() => bg.remove(), 250); bdToolsRefresh(); };
     bg.addEventListener('click', e => {
       const o = e.target.closest('[data-bd]');
-      if (o) { store.set('board', o.dataset.bd); applyBoard(); SFX.play('move'); haptic('selectionChanged'); draw(); bg.querySelector('.sheet').style.transform = 'none'; return; }
+      if (o) {
+        const b = o.dataset.bd;
+        if (!bdOwned(b)) { buy(b); return; }
+        ask = ''; use(b); return;
+      }
       if (e.target.closest('[data-snd]')) { SFX.set(!SFX.on()); SFX.play('ding'); draw(); bg.querySelector('.sheet').style.transform = 'none'; return; }
       if (e.target.closest('[data-bdclose]') || e.target === bg) close();
     });
