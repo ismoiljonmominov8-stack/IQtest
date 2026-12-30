@@ -485,6 +485,10 @@
     const sh = document.querySelector('#crsheet .crbig b'); if (sh) sh.textContent = crFmt(S.cr.c);
     const w = document.getElementById('crwait'); if (w) w.textContent = crWaitText();
     if (Array.isArray(cr.own)) { store.set('bdown', cr.own); applyBoard(); }
+    document.querySelectorAll('.crleft').forEach(el => { el.outerHTML = gamesLeftHTML(); });
+    // the games window closes by itself when more games have arrived (a friend joined, or a new day)
+    const gs = document.querySelector('#crsheet[data-mode="games"]');
+    if (gs && S.cr.g && S.cr.g.left > 0 && !S.adBusy) { gs.remove(); toast(t('gmMore', { n: S.cr.g.left })); }
     crAdPaint();
   }
   // credits below 1 000 come back to 1 000 after 24 hours (the server does it; this only shows the time left)
@@ -508,21 +512,37 @@
     } catch (e) { }
     S.crBusyLoad = false;
   }
-  // A game against the phone's bot: it starts at once (no waiting for the network); the server holds its cost in the
-  // background. Too few credits: the sheet explains and no game starts.
-  function crStart(kind, make) {
-    const need = kind === 'xo' ? 10 : 50;
-    if (initData && S.cr && S.cr.c < need) { crSheet(kind); return; }
+  // Games against the phone's bot: 3 a day for everyone (the server counts them). After the third, a window offers an
+  // ad or an invited friend for 3 more. A game starts at once; the server is told in the background.
+  const gamesOut = () => !!(S.cr && S.cr.g && S.cr.g.left <= 0);
+  function gamesLeftHTML() {
+    return initData && S.cr && S.cr.g ? `<p class="muted small crleft">${t('gmLeft', { n: S.cr.g.left })}</p>` : '';
+  }
+  async function crStart(kind, make) {
+    if (initData && gamesOut()) {
+      if (S.crChecking) return;
+      S.crChecking = true;
+      await crLoad(true);   // a new day, or a friend who just joined, may have opened more games
+      S.crChecking = false;
+      if (gamesOut()) { crGames(); return; }
+      if (S.screen !== kind) return;
+    }
     make();
     const G = kind === 'ck' ? S.ck : kind === 'cs' ? S.cs : S.xoLocal;
     if (!G || !initData) return;
     const ref = Array.from(crypto.getRandomValues(new Uint8Array(12)), x => 'abcdefghijkmnpqrstuvwxyz23456789'[x % 32]).join('');
     G.cr = ref;
-    if (S.cr) crApply({ c: S.cr.c - need });
+    if (S.cr && S.cr.g) crApply({ c: S.cr.c, g: { ...S.cr.g, left: Math.max(0, S.cr.g.left - 1) } });
     G.crPaid = api('pf_crbot', { k: kind, ref }).then(r => {
       const cr = r && r.cr;
-      if (cr && typeof cr.c === 'number') crApply({ c: cr.c });
-      if (!cr || !cr.ok) G.cr = 'free';
+      if (cr && typeof cr.c === 'number') crApply(cr.g ? { c: cr.c, g: cr.g } : { c: cr.c });
+      if (cr && cr.ok) return;
+      G.cr = 'free';
+      // the server says today's games are used up (played on another phone, or the count here was old)
+      if (cr && cr.g && cr.g.left <= 0) {
+        if (kind === 'ck' && S.ck === G) S.ck = null; else if (kind === 'cs' && S.cs === G) S.cs = null; else if (kind === 'xo' && S.xoLocal === G) S.xoLocal = null; else return;
+        if (S.screen === kind) { render(); crGames(); }
+      }
     }).catch(() => { G.cr = 'free'; crLoad(true); });   // no connection: the game is not blocked
   }
   // a game against the bot ended: a win or draw gets part of the cost back
@@ -531,7 +551,10 @@
     G.crDone = true;
     const res = G.over;
     Promise.resolve(G.crPaid).then(() => G.cr === 'free' ? null : api('pf_crend', { ref: G.cr, res }))
-      .then(r => { if (r && r.cr && typeof r.cr.c === 'number') crApply({ c: r.cr.c }); }).catch(() => { });
+      .then(r => {
+        if (r && r.cr && typeof r.cr.c === 'number') crApply(r.cr.g ? { c: r.cr.c, g: r.cr.g } : { c: r.cr.c });
+        if (gamesOut()) setTimeout(() => { if ((S.ck === G || S.cs === G || S.xoLocal === G) && ['ck', 'cs', 'xo'].includes(S.screen) && !document.getElementById('crsheet')) crGames(); }, 2500);
+      }).catch(() => { });
   }
   function crAfterGames() {
     crSettle(S.ck); crSettle(S.cs); crSettle(S.xoLocal);
@@ -590,8 +613,10 @@
   function crAdHTML() {
     const a = S.cr && S.cr.ad;
     if (!a) return '';
+    const games = document.getElementById('crsheet')?.dataset.mode === 'games';
     if (a.left <= 0) return `<p class="muted small">${t('crAdNone')}</p>`;
-    return `<button class="btn primary adbig" data-cr="ad"${S.adBusy ? ' disabled' : ''}>🎬 ${t('crAd', { n: a.add, left: a.left })}</button>`;
+    const btn = `<button class="btn primary adbig" data-cr="ad"${S.adBusy ? ' disabled' : ''}>🎬 ${games ? t('gmAd', { left: a.left }) : t('crAd', { n: a.add, left: a.left })}</button>`;
+    return games ? `<p class="gmplea">${t('gmPlea')}</p>${btn}` : btn;
   }
   function crAdPaint() {
     const el = document.getElementById('crad'); if (!el) return;
@@ -602,6 +627,7 @@
   async function crAd() {
     const a = S.cr && S.cr.ad;
     if (!a || a.left <= 0 || S.adBusy) return;
+    const games = document.getElementById('crsheet')?.dataset.mode === 'games';
     S.adBusy = true; crAdPaint();
     try {
       try {
@@ -609,7 +635,8 @@
         if (!adCtl || adTest !== !!a.test) { adTest = !!a.test; adCtl = window.Adsgram.init({ blockId: adTest ? AD_TEST_BLOCK : AD_BLOCK, debug: adTest }); }
         await adCtl.show();   // resolves only when watched to the end
       } catch (e) { toast(t('crAdFail')); return; }
-      const ref = Array.from(crypto.getRandomValues(new Uint8Array(12)), x => 'abcdefghijkmnpqrstuvwxyz23456789'[x % 32]).join('');
+      // a ref starting "0g" tells the server this ad was for games, not coins (the random letters never include 0)
+      const ref = (games ? '0g' : '') + Array.from(crypto.getRandomValues(new Uint8Array(12)), x => 'abcdefghijkmnpqrstuvwxyz23456789'[x % 32]).join('');
       let r = null;
       for (let i = 0; i < 3 && !r; i++) {   // the same ref: a repeated call pays once
         if (i) await new Promise(x => setTimeout(x, 2000));
@@ -617,18 +644,46 @@
       }
       if (r && r.ad) S.cr.ad = r.ad;
       if (r && typeof r.c === 'number') crApply({ c: r.c });
-      if (r && r.ok) toast(t('crAdGot', { n: a.add })); else toast(t('crAdFail'));
+      if (r && r.ok) {
+        if (games) document.querySelector('#crsheet[data-mode="games"]')?.remove();
+        toast(t(games ? 'gmGot' : 'crAdGot', { n: games ? 3 : a.add }));
+      } else toast(t('crAdFail'));
+      if (r && r.g) crApply({ c: S.cr.c, g: r.g });
     } finally { S.adBusy = false; crAdPaint(); }
   }
-  function crSheet(outKind) {
+  // today's bot games are used up: an ad or an invited friend gives 3 more; people, tournaments and tests stay open
+  function crGames() {
     document.getElementById('crsheet')?.remove();
-    const c = S.cr ? S.cr.c : 0, need = outKind === 'xo' ? 10 : 50;
+    const d = document.createElement('div');
+    d.id = 'crsheet'; d.className = 'enbg'; d.dataset.mode = 'games';
+    d.innerHTML = `<div class="ensh crsh" role="dialog" aria-modal="true" aria-labelledby="crh">
+      <div class="crbig"><span aria-hidden="true">🎮</span></div>
+      <h2 id="crh">${t('gmOutT')}</h2>
+      <div id="crad"></div>
+      <button class="btn" data-cr="inv">📨 ${t('gmInvite')}</button>
+      <p class="muted small">${t('gmInvNote')}</p>
+      <button class="btn" data-cr="people">⚔️ ${t('crPlayPeople')}</button>
+      <p class="muted small">${t('gmOut')}</p>
+      <button class="btn ghost" data-cr="x">${t('crClose')}</button></div>`;
+    d.addEventListener('click', e => {
+      const b = e.target.closest('[data-cr]');
+      if (e.target === d || (b && b.dataset.cr === 'x')) d.remove();
+      else if (b && b.dataset.cr === 'inv') crInvite();
+      else if (b && b.dataset.cr === 'ad') crAd();
+      else if (b && b.dataset.cr === 'people') { d.remove(); liveOpen(); }
+    });
+    document.body.appendChild(d);
+    crAdPaint();
+    crLoad(true);
+  }
+  function crSheet() {
+    document.getElementById('crsheet')?.remove();
+    const c = S.cr ? S.cr.c : 0;
     const d = document.createElement('div');
     d.id = 'crsheet'; d.className = 'enbg';
     d.innerHTML = `<div class="ensh crsh" role="dialog" aria-modal="true" aria-labelledby="crh">
       <div class="crbig"><span aria-hidden="true">🪙</span><b>${crFmt(c)}</b></div>
-      <h2 id="crh">${t(outKind ? 'crOutT' : 'crTitle')}</h2>
-      ${outKind ? `<p>${t('crOut', { n: need })}</p>` : ''}
+      <h2 id="crh">${t('crTitle')}</h2>
       <p id="crwait" class="muted small">${crWaitText()}</p>
       <div id="crad"></div>
       ${crPacksHTML()}
@@ -1148,6 +1203,7 @@
         ${colors}
         <p class="muted small ckcolnote">${t('ckColNote')}</p>
         <button class="btn primary ckstart" data-act="ckstart" data-l="${lv}" data-c="${col}">${t('ckPlay')}</button>
+        ${gamesLeftHTML()}
         <p class="muted small">${t('ckBotNote')}</p>`;
       else if (!initData) body = `<div class="ckempty">${t('ckNeedTg')}</div>`;
       else body = `<div id="cklobby">${tnTabHTML('ck')}</div>`;
@@ -1377,7 +1433,8 @@
     let body;
     if (tab === 'bot') body = `<h2 class="sec">${t('ckLevel')}</h2>
       <div class="cklv">${XOL.map(l => `<button class="cklv-b${l === lv ? ' on' : ''}" data-act="xolvl" data-l="${l}"><b>${t('xo_' + l)}</b><span>${t('xo_' + l + 'D')}</span></button>`).join('')}</div>
-      <button class="btn primary ckstart" data-act="xostart">${t('ckPlay')}</button>`;
+      <button class="btn primary ckstart" data-act="xostart">${t('ckPlay')}</button>
+      ${gamesLeftHTML()}`;
     else if (!initData) body = `<div class="ckempty">${t('ckNeedTg')}</div>`;
     else body = `<div id="xolobby">${tnTabHTML('xo')}</div>`;
     app.innerHTML = `${top(t('xo'))}${modeSwitchHTML('xotab', tab)}${body}
@@ -1818,6 +1875,7 @@
         ${colors}
         <p class="muted small ckcolnote">${t('csColNote')}</p>
         <button class="btn primary ckstart" data-act="csstart" data-l="${lv}" data-c="${col}">${t('ckPlay')}</button>
+        ${gamesLeftHTML()}
         <p class="muted small">${t('ckBotNote')}</p>`;
       else if (!initData) body = `<div class="ckempty">${t('ckNeedTg')}</div>`;
       else body = `<div id="cslobby">${tnTabHTML('cs')}</div>`;
