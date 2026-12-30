@@ -512,7 +512,8 @@
     } catch (e) { }
     S.crBusyLoad = false;
   }
-  // Games against the phone's bot: 3 a day for everyone (the server counts them). After the third, a window offers an
+  // Games against the bot or a person: 3 a day together, for everyone (the server counts them; tournaments are not counted).
+  // After the third, a window offers an
   // ad or an invited friend for 3 more. A game starts at once; the server is told in the background.
   const gamesOut = () => !!(S.cr && S.cr.g && S.cr.g.left <= 0);
   function gamesLeftHTML() {
@@ -560,7 +561,14 @@
     crSettle(S.ck); crSettle(S.cs); crSettle(S.xoLocal);
     // a game against a person just ended: the server may have added the win (+100)
     const G = S.screen === 'ck' ? S.ck : S.screen === 'cs' ? S.cs : S.screen === 'xo' ? S.xo : null;
-    if (G && G.online && G.over && !G.crSeen) { G.crSeen = true; setTimeout(() => crLoad(true), 1500); }
+    if (G && G.online && G.over && !G.crSeen) {
+      G.crSeen = true;
+      const sc = S.screen;
+      setTimeout(async () => {
+        await crLoad(true);
+        if (gamesOut()) setTimeout(() => { if (S.screen === sc && (S.ck === G || S.cs === G || S.xo === G) && !document.getElementById('crsheet')) crGames(); }, 2500);
+      }, 1500);
+    }
     if (S.screen === 'tn' && S.tn && S.crTnSeen !== S.tnId + S.tn.status) { S.crTnSeen = S.tnId + S.tn.status; setTimeout(() => crLoad(true), 1200); }
   }
   // credit packs for Telegram Stars; the server fixes the real price and size (these are the labels)
@@ -651,7 +659,7 @@
       if (r && r.g) crApply({ c: S.cr.c, g: r.g });
     } finally { S.adBusy = false; crAdPaint(); }
   }
-  // today's bot games are used up: an ad or an invited friend gives 3 more; people, tournaments and tests stay open
+  // today's games are used up: an ad or an invited friend gives 3 more; tournaments and tests stay open
   function crGames() {
     document.getElementById('crsheet')?.remove();
     const d = document.createElement('div');
@@ -662,7 +670,6 @@
       <div id="crad"></div>
       <button class="btn" data-cr="inv">📨 ${t('gmInvite')}</button>
       <p class="muted small">${t('gmInvNote')}</p>
-      <button class="btn" data-cr="people">⚔️ ${t('crPlayPeople')}</button>
       <p class="muted small">${t('gmOut')}</p>
       <button class="btn ghost" data-cr="x">${t('crClose')}</button></div>`;
     d.addEventListener('click', e => {
@@ -670,7 +677,6 @@
       if (e.target === d || (b && b.dataset.cr === 'x')) d.remove();
       else if (b && b.dataset.cr === 'inv') crInvite();
       else if (b && b.dataset.cr === 'ad') crAd();
-      else if (b && b.dataset.cr === 'people') { d.remove(); liveOpen(); }
     });
     document.body.appendChild(d);
     crAdPaint();
@@ -1324,7 +1330,7 @@
       haptic('notificationOccurred', G.over === 'win' ? 'success' : 'warning');
       setTimeout(() => fxEnd(G.id, v.plies, G.over, document.getElementById('xob')), G.showLast > Date.now() ? ROUND_SHOW_MS : 100);
     }
-    if (S.screen === 'xo' && S.xo === G) renderXo();
+    if (S.screen === 'xo' && S.xo === G) { renderXo(); crAfterGames(); }   // XO redraws without render()
   }
   async function xoPoll() {
     const G = S.xo; if (!G || G.over || G.polling) return;
@@ -3740,7 +3746,7 @@
      The bot matches are real games played on the server between two 🤖 bots; anyone can watch them. */
   const LIVE_GAMES = ['ck', 'cs', 'xo'];
   const lvIcon = g => g === 'cs' ? '♞' : g === 'xo' ? '⭕' : '♟';
-  const LV_ERR = { offline: 'lvErrOffline', target_busy: 'lvErrTBusy', declined_recent: 'lvErrDeclined', rate: 'lvErrRate', in_tourney: 'lvErrTourney', busy: 'lvErrBusy', opp_busy: 'lvErrOppBusy', gone: 'lvErrGone' };
+  const LV_ERR = { offline: 'lvErrOffline', target_busy: 'lvErrTBusy', declined_recent: 'lvErrDeclined', rate: 'lvErrRate', in_tourney: 'lvErrTourney', busy: 'lvErrBusy', opp_busy: 'lvErrOppBusy', gone: 'lvErrGone', opp_no_games: 'lvErrOppNoGames' };
   // challenges this phone already dealt with (kept across a reload, so an answered one isn't shown again)
   const lvDone = id => (store.get('lvDone', []) || []).includes(id);
   const lvDoneAdd = id => { const a = (store.get('lvDone', []) || []).filter(x => x !== id); a.push(id); store.set('lvDone', a.slice(-30)); };
@@ -3863,12 +3869,14 @@
     }
     app.innerHTML = `${top(S.lvGame ? t('lvTitle') + ' · ' + t(S.lvGame) : t('lvTitle'))}
       <p class="lead lvlead">${t(S.lvGame ? 'lvLeadG' : 'lvLead', { g: S.lvGame ? lvIcon(S.lvGame) + ' ' + t(S.lvGame) : '' })}</p>
+      ${gamesLeftHTML()}
       <h2 class="sec">🟢 ${t('lvOnline')} <span class="muted small" id="lvn">${S.live ? '· ' + S.live.n : ''}</span></h2>
       <div id="lvpeople">${livePeopleHTML()}</div>
       <h2 class="sec">🤖 ${t('lvBots')}</h2>
       <p class="muted small lvbotsub">${t('lvBotsSub')}</p>
       <div id="lvshows">${liveShowsHTML()}</div>`;
     if (!S.live) liveList();
+    crLoad();
   }
   // Updates the lists without redrawing the screen (no jump while scrolling).
   function liveRefresh() {
@@ -3907,13 +3915,24 @@
       if (e.target.closest('[data-x]') || e.target === bg) sheetClose('.lvpicksh');
     });
   }
+  // true when a game with a person may start; otherwise the window with the ad and the invite opens
+  async function gamesLeftForPeople() {
+    if (!gamesOut()) return true;
+    await crLoad(true);   // a new day, or a friend who just joined, may have opened more games
+    if (!gamesOut()) return true;
+    crGames(); return false;
+  }
   async function liveChallenge(pid, name, game) {
+    if (!(await gamesLeftForPeople())) return;
     try {
       const r = await api('live_challenge', { to: pid, game, lang: S.lang });
       S.liveOut = { id: r.id, to: pid, name: r.name || name, game, until: Date.now() + (r.left || 40) * 1000 };
       haptic('impactOccurred', 'light');
       liveWaitSheet(); liveRefresh(); liveSchedule(2500);
-    } catch (e) { toast(t(LV_ERR[e.code] || 'serverErr')); }
+    } catch (e) {
+      if (e.code === 'no_games') { await crLoad(true); crGames(); return; }
+      toast(t(LV_ERR[e.code] || 'serverErr'));
+    }
   }
   // Waiting for the other player's answer.
   function liveWaitSheet() {
@@ -3959,6 +3978,7 @@
   function duelOpen(v) {
     sheetClose('.sheet-bg');
     haptic('notificationOccurred', 'success'); SFX.play('ding');
+    setTimeout(() => crLoad(true), 800);   // this game counts for today
     if (v.game === 'xo') { S.xo = xoFromServer(v); S.xoLocal = null; S.screen = 'xo'; render(); }
     else if (v.game === 'cs') { S.cs = csFromServer(v); S.screen = 'cs'; csConn('ok', v.opp && v.opp.name); }
     else { S.ck = ckFromServer(v); S.screen = 'ck'; ckConn('ok', v.opp && v.opp.name); }
@@ -3989,12 +4009,20 @@
   async function liveAnswer(accept) {
     const I = S.liveIn; if (!I) return;
     lvDoneAdd(I.id); liveInEnd();
+    const game = !String(I.game).startsWith('tn');
+    // no games left: the invitation is left to run out while the window offers more
+    if (accept && game && !(await gamesLeftForPeople())) return;
     try {
       const r = await api('live_answer', { id: I.id, accept, lang: S.lang });
       if (accept && r.game) duelOpen(r.game);
       else if (accept && r.tn && r.tn.tourney) { sheetClose('.sheet-bg'); tnEnter(r.tid, r.tn); setTimeout(() => crLoad(true), 800); }
       else if (accept && r.error) tnErr(r.error);
-    } catch (e) { if (!accept) return; if (String(I.game).startsWith('tn')) tnErr(e.code || 'net'); else toast(t(LV_ERR[e.code] || 'serverErr')); }
+    } catch (e) {
+      if (!accept) return;
+      if (!game) { tnErr(e.code || 'net'); return; }
+      toast(t(LV_ERR[e.code] || 'serverErr'));
+      await crLoad(true); if (gamesOut()) crGames();   // used up on another phone
+    }
   }
   // Watching one bot match.
   function liveWatchBoxHTML() {
