@@ -467,10 +467,13 @@
      a game vs the phone's bot holds 50 (XO 10) and gives 60% back on a win or draw; beating a person +40;
      a friend who came through my link and played a game +500; tournaments 100 to enter, prizes 90/50/20 when 2+ people
      played; a balance under 100 comes back to 100 after 24 hours. At 0 only bot games are closed. */
-  const CR_SCREENS = ['ck', 'cs', 'xo', 'games', 'tn', 'live'];
+  // Everything is free and unlimited: no coins, no ads, no Stars packs, no daily game limit, every board style open.
+  // Set FREE to false to bring the coin system back (the database functions have to be restored too).
+  const FREE = true;
+  const CR_SCREENS = FREE ? [] : ['ck', 'cs', 'xo', 'games', 'tn', 'live'];
   const crFmt = n => String(Math.max(0, n | 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
   function crChipHTML() {
-    if (!initData) return '';
+    if (FREE || !initData) return '';
     if (!S.cr) return '<button class="crchip" hidden></button>';   // filled in when the balance arrives
     const c = S.cr.c | 0, pct = Math.max(3, Math.min(100, c));   // full bar = the starting 100
     return `<button class="crchip${c < 50 ? ' low' : ''}" data-act="crsheet" aria-label="${esc(t('crAria', { n: crFmt(c) }))}"><span class="crcoin" aria-hidden="true">🪙</span><span class="crtx"><b>${crFmt(c)}</b><i class="crbar" aria-hidden="true"><i style="width:${pct}%"></i></i></span></button>`;
@@ -503,7 +506,7 @@
     haptic('notificationOccurred', 'success');
   }
   async function crLoad(force) {
-    if (!initData || S.crBusyLoad) return;
+    if (FREE || !initData || S.crBusyLoad) return;
     if (!force && S.crAt && Date.now() - S.crAt < 60000) return;
     S.crBusyLoad = true;
     try {
@@ -520,6 +523,12 @@
     return initData && S.cr && S.cr.g ? `<p class="muted small crleft">${t('gmLeft', { n: S.cr.g.left })}</p>` : '';
   }
   async function crStart(kind, make) {
+    if (FREE) {
+      make();
+      // still noted on the server, only so that games against the bot can be counted
+      if (initData) api('pf_crbot', { k: kind, ref: Array.from(crypto.getRandomValues(new Uint8Array(12)), x => 'abcdefghijkmnpqrstuvwxyz23456789'[x % 32]).join('') }).catch(() => { });
+      return;
+    }
     if (initData && gamesOut()) {
       if (S.crChecking) return;
       S.crChecking = true;
@@ -4791,7 +4800,7 @@
   /* ---------------- Board styles ---------------- */
   const BOARDS = ['classic', 'lav', 'marble', 'night', 'felt', 'samarkand', 'gold', 'sakura'];
   const BD_PRICE = { samarkand: 300, gold: 600, sakura: 900 };   // bought with credits; the server charges its own price
-  const bdOwned = b => !BD_PRICE[b] || ((S.cr && S.cr.own) || store.get('bdown', [])).includes('bd:' + b);
+  const bdOwned = b => FREE || !BD_PRICE[b] || ((S.cr && S.cr.own) || store.get('bdown', [])).includes('bd:' + b);
   const applyBoard = () => { const b = store.get('board', 'classic'); document.documentElement.dataset.board = BOARDS.includes(b) && bdOwned(b) ? b : 'classic'; };
   applyBoard();
   const bdToolsHTML = () => `<div class="bdtools"><button type="button" data-act="bdpick">🎨 ${t('bdBtn')}</button><button type="button" data-act="sndtog" aria-pressed="${SFX.on()}">${SFX.on() ? '🔊 ' + t('sndOn') : '🔇 ' + t('sndOff')}</button></div>`;
